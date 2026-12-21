@@ -1,0 +1,62 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 npu-cleanroom-kit contributors
+ *
+ * Clean-room provenance: authored from scratch from our own interface
+ * definition and host caller in hilather/tritspeed-android
+ * (commit f58a82f343a9852f36273d9c146f73b34f8a01fe):
+ *   - engine/vulkan_m1/hmx/hmx_prefill.idl
+ *   - engine/vulkan_m1/hmx/hmx_prefill_dsp.c
+ *   - engine/vulkan_m1/vk_hmx_bridge.c
+ */
+
+#ifndef HMX_PREFILL_H
+#define HMX_PREFILL_H
+
+#include "AEEStdDef.h"
+#include "AEEStdErr.h"
+#include "remote.h"
+
+#ifndef TRUE
+#define TRUE 1
+#endif
+
+#ifndef FALSE
+#define FALSE 0
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum {
+    HMX_PREFILL_METHOD_OPEN_SESSION  = 0,
+    HMX_PREFILL_METHOD_GEMM_Q4       = 1,
+    HMX_PREFILL_METHOD_CLOSE_SESSION = 2
+};
+
+/*
+ * Implementation entry points provided by the DSP kernel library
+ * (e.g., tritspeed-android engine/vulkan_m1/hmx/hmx_prefill_dsp.c).
+ */
+AEEResult hmx_prefill_open_session(int *lock_api_used);
+
+AEEResult hmx_prefill_gemm_q4(
+    const unsigned short *A_fp16, int A_fp16Len,
+    const unsigned char *B_q4, int B_q4Len,
+    unsigned short *C_fp16, int C_fp16Len,
+    int M, int K, int N);
+
+AEEResult hmx_prefill_close_session(void);
+
+/*
+ * FastRPC skeleton dispatcher entry point invoked by the CDSP FastRPC
+ * transport for module "hmx_prefill".
+ */
+int hmx_prefill_skel_invoke(uint32_t _sc, remote_arg *_pra);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* HMX_PREFILL_H */

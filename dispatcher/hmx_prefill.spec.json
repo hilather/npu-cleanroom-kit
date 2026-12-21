@@ -1,0 +1,168 @@
+{
+  "schema": "npu-cleanroom-kit/fastrpc-interface-spec/v1",
+  "license": "MIT",
+  "interface": "hmx_prefill",
+  "skel_symbol": "hmx_prefill_skel_invoke",
+  "endianness": "little",
+  "provenance": {
+    "source_repo": "hilather/tritspeed-android",
+    "source_branch": "origin/neon/npu-reserve-release",
+    "source_commit": "f58a82f343a9852f36273d9c146f73b34f8a01fe",
+    "source_files": [
+      "engine/vulkan_m1/hmx/hmx_prefill.idl",
+      "engine/vulkan_m1/hmx/hmx_prefill_dsp.c",
+      "engine/vulkan_m1/vk_hmx_bridge.c"
+    ],
+    "fastrpc_headers_repo": "quic/fastrpc",
+    "fastrpc_headers_commit": "cee3789f0dad7238908acf3c6fded7d17a71ba6a"
+  },
+  "notes": [
+    "REMOTE_SCALARS_METHOD_ATTR(sc) is ignored during dispatch so transport attribute flags pass through.",
+    "Unknown method IDs (>= 3) return AEE_EUNSUPPORTED.",
+    "The CDSP FastRPC loader _modver=1.0 probe invokes hmx_prefill_skel_invoke(0, NULL); method 0 expects out_bufs=1 and therefore returns AEE_EBADPARM without dereferencing _pra."
+  ],
+  "methods": [
+    {
+      "id": 0,
+      "name": "open_session",
+      "c_symbol": "hmx_prefill_open_session",
+      "scalars": {
+        "in_bufs": 0,
+        "out_bufs": 1,
+        "in_handles": 0,
+        "out_handles": 0,
+        "word_hex": "0x00000100"
+      },
+      "allow_null_pra": false,
+      "buffers": [
+        {
+          "index": 0,
+          "direction": "rout",
+          "role": "primROut",
+          "min_bytes": 4,
+          "write_only_on_success": true,
+          "fields": [
+            {
+              "name": "lock_api_used",
+              "type": "int32",
+              "byte_offset": 0,
+              "size_bytes": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "name": "gemm_q4",
+      "c_symbol": "hmx_prefill_gemm_q4",
+      "scalars": {
+        "in_bufs": 3,
+        "out_bufs": 1,
+        "in_handles": 0,
+        "out_handles": 0,
+        "word_hex": "0x01030100"
+      },
+      "allow_null_pra": false,
+      "buffers": [
+        {
+          "index": 0,
+          "direction": "in",
+          "role": "primIn",
+          "min_bytes": 24,
+          "fields": [
+            {
+              "name": "A_fp16Len",
+              "type": "uint32",
+              "unit": "elements_u16",
+              "max_value": 2147483647,
+              "byte_offset": 0,
+              "size_bytes": 4
+            },
+            {
+              "name": "B_q4Len",
+              "type": "uint32",
+              "unit": "bytes",
+              "max_value": 2147483647,
+              "byte_offset": 4,
+              "size_bytes": 4
+            },
+            {
+              "name": "C_fp16Len",
+              "type": "uint32",
+              "unit": "elements_u16",
+              "max_value": 2147483647,
+              "byte_offset": 8,
+              "size_bytes": 4
+            },
+            {
+              "name": "M",
+              "type": "int32",
+              "byte_offset": 12,
+              "size_bytes": 4
+            },
+            {
+              "name": "K",
+              "type": "int32",
+              "byte_offset": 16,
+              "size_bytes": 4
+            },
+            {
+              "name": "N",
+              "type": "int32",
+              "byte_offset": 20,
+              "size_bytes": 4
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "direction": "in",
+          "role": "sequence",
+          "name": "A_fp16",
+          "element_type": "uint16",
+          "element_size_bytes": 2,
+          "min_align_bytes": 2,
+          "length_field": "A_fp16Len",
+          "length_unit": "elements"
+        },
+        {
+          "index": 2,
+          "direction": "in",
+          "role": "sequence",
+          "name": "B_q4",
+          "element_type": "uint8",
+          "element_size_bytes": 1,
+          "min_align_bytes": 1,
+          "length_field": "B_q4Len",
+          "length_unit": "bytes"
+        },
+        {
+          "index": 3,
+          "direction": "rout",
+          "role": "sequence",
+          "name": "C_fp16",
+          "element_type": "uint16",
+          "element_size_bytes": 2,
+          "min_align_bytes": 2,
+          "length_field": "C_fp16Len",
+          "length_unit": "elements"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "close_session",
+      "c_symbol": "hmx_prefill_close_session",
+      "scalars": {
+        "in_bufs": 0,
+        "out_bufs": 0,
+        "in_handles": 0,
+        "out_handles": 0,
+        "word_hex": "0x02000000"
+      },
+      "allow_null_pra": true,
+      "buffers": []
+    }
+  ]
+}

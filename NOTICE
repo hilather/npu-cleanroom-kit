@@ -1,0 +1,79 @@
+npu-cleanroom-kit
+Copyright (c) 2026 npu-cleanroom-kit contributors
+
+Original code in this repository is licensed under the MIT License (see LICENSE).
+
+This repository incorporates or builds with the following third-party open-source
+components under compatible licenses:
+
+================================================================================
+1. quic/fastrpc (BSD-3-Clause)
+================================================================================
+Source:  https://github.com/quic/fastrpc
+Commit:  cee3789f0dad7238908acf3c6fded7d17a71ba6a
+Files:   include/fastrpc/AEEStdDef.h
+         include/fastrpc/AEEStdErr.h
+         include/fastrpc/remote.h
+         include/fastrpc/LICENSE.BSD-3-Clause.txt
+
+Copyright (c) 2021-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+SPDX-License-Identifier: BSD-3-Clause
+
+================================================================================
+2. The LLVM Project: Clang, LLD, and compiler-rt (Apache-2.0 WITH LLVM-exception)
+================================================================================
+Source:  https://github.com/llvm/llvm-project.git
+Commit:  810d3e44e2c24561d4022fe09e1ec738edcd682c (2026-12-21T10:01:19Z)
+Usage:   Built by toolchain/build-llvm.sh. Skeleton .so binaries built with
+         build.sh compile against Clang's Hexagon resource headers
+         (hexagon_types.h, hexagon_protos.h, hvx_hexagon_protos.h,
+         hmx_hexagon_protos.h) and link against compiler-rt builtins
+         (libclang_rt.builtins-hexagon.a).
+
+Licensed under the Apache License v2.0 with LLVM Exceptions.
+See https://llvm.org/LICENSE.txt for the full Apache License 2.0 text.
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+As an exception, if, as a result of your compiling your source code, portions
+of this Software are embedded into an Object form of such source code, you
+may redistribute such embedded portions in such Object form without complying
+with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+In addition, if you combine or link compiled forms of this Software with
+software that is licensed under the GPLv2 ("Combined Software") and if a
+court of competent jurisdiction determines that the patent provision (Section
+3), the indemnity provision (Section 9) or other Section of the License
+conflicts with the conditions of the GPLv2, you may retroactively and
+prospectively choose to deem waived or otherwise exclude such Section(s) of
+the License, but only in their entirety and only with respect to the Combined
+Software.
+
+SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
