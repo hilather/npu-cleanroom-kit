@@ -19,8 +19,9 @@ repository.
 | 3 | Public Qualcomm Hexagon SDK 6.7.0 Documentation | `https://docs.qualcomm.com/doc/80-77512-1/` | Published `2026-12-02` (opened signed out, 2026-12-21) | Public documentation (facts/API specs only; no text copied) | Public `HAP_power.h` and `HAP_compute_res.h` API reference pages used to author `include/tf_hap.h` from scratch (types, enum values, constants, weak runtime symbols, inline wrappers). |
 | 4 | Public Qualcomm Hexagon V81 HMX Programmer's Reference Manual | `https://docs.qualcomm.com/doc/80-N2040-62/` | Public unauthenticated doc (cited by upstream LLVM PR #240595) | Public documentation (facts only) | HMX `.hf` accumulator/activation/weight memory instruction semantics and VLIW packet-pairing rules for `tests/smoke_skel/smoke_dsp.c` and disassembly verification. |
 | 5 | ISO/IEC 9899:2011 (C11) & POSIX `<sys/types.h>` | C11 Sections 7.22 & 7.24 | Standard specification | Standard specification | Authored `include/freestanding/string.h`, `include/freestanding/stdlib.h`, and `include/freestanding/sys/types.h` from scratch with explicit `default` visibility for DSP runtime libc symbols. |
-| 6 | TritSpeed Android (`hilather/tritspeed-android`, our own repo) | Branch `origin/neon/npu-reserve-release`, files `engine/vulkan_m1/vk_hmx_bridge.c`, `engine/vulkan_m1/hmx/hmx_prefill.{idl,dsp.c}`, `engine/vulkan_m1/hmx/hmx_mit_kernels.h` | `f58a82f343a9852f36273d9c146f73b34f8a01fe` (tracked files via `git show` only) | `MIT` | Defines the FastRPC method numbers, scalar words, and buffer layout implemented in `dispatcher/hmx_prefill.{h,spec.json,_skel.c}`, and provides the DSP kernel linked during clean-room verification. |
+| 6 | TritSpeed Android (`hilather/tritspeed-android`, our own repo) | Branch `origin/neon/npu-reserve-release` / `origin/main`, files `engine/vulkan_m1/vk_hmx_bridge.c`, `engine/vulkan_m1/hmx/hmx_prefill.{idl,dsp.c}`, `engine/vulkan_m1/hmx/hmx_mit_kernels.h` | `f58a82f343a9852f36273d9c146f73b34f8a01fe` (tracked files via `git show` only) | `MIT` | Defines the FastRPC method numbers, scalar words, buffer layout implemented in `dispatcher/hmx_prefill.{h,spec.json,_skel.c}`, the worker-pool orchestration (`hvx_worker_entry`, `pool_start`, `pool_stop`, `pool_kick`, `pool_wait`), and provides the DSP kernel linked during clean-room verification. |
 | 7 | Linux Kernel FastRPC Driver | `drivers/misc/fastrpc.c` | Public upstream kernel | `GPL-2.0` (**facts only, zero code copied**) | Consulted solely to confirm FastRPC scalar/buffer ordering semantics. |
+| 8 | Two-Team Clean-Room Worker-Pool Behaviour Specification | `WORKER-POOL-SPEC.md` (two-team behaviour-only specification authored by the tester team for the clean-room implementer) | `2026-12-21` | Project-internal clean-room specification (behaviour & binary interface facts only; no copied vendor header, doc text, or decompiled code) | Sole source for the opt-in `NPU_KIT_WORKERS>0` mode in `include/tf_qurt.h` (exact 7 DSP runtime imports and 64-byte `qurt_thread_attr_t` stack-record layout), `tests/test_worker_pool_tsan.c` host `pthread` mock invariants, and the Section 5 opt-in load-compatibility flags (`--export-qaic-version` and `DT_HEXAGON_VER=3`). |
 
 ## Per-File Provenance Map
 
@@ -35,11 +36,11 @@ repository.
 | `include/fastrpc/AEEStdDef.h`, `AEEStdErr.h`, `remote.h`, `LICENSE.BSD-3-Clause.txt` | `BSD-3-Clause` | Vendored verbatim from `quic/fastrpc` (`cee3789f0dad7238908acf3c6fded7d17a71ba6a`). |
 | `include/freestanding/string.h`, `stdlib.h`, `sys/types.h` | `MIT` | Authored from scratch from ISO C11 / POSIX specs with explicit `default` symbol visibility. |
 | `include/tf_hap.h` | `MIT` | Authored from scratch from public `docs.qualcomm.com/doc/80-77512-1/` API docs (see exact URL table below), Hexagon ILP32/`-fshort-enums` ABI, and `include/fastrpc/`. |
-| `include/tf_qurt.h` | `MIT` | Authored from scratch as a clean-room single-threaded fallback (see QuRT note below). |
+| `include/tf_qurt.h` | `MIT` | Authored from scratch: default (`NPU_KIT_WORKERS=0`) clean-room single-threaded fallback; opt-in (`NPU_KIT_WORKERS>0`, e.g. `3`) clean-room 7-import QuRT worker-pool declarations and 64-byte stack attribute record builders authored solely from `WORKER-POOL-SPEC.md` (2026-12-21) and our own `hmx_prefill_dsp.c`. |
 | `include/compat/*.h` | `MIT` | Authored from scratch; thin forwarding shims to `tf_hap.h` and `tf_qurt.h`. |
 | `dispatcher/fastrpc_dispatch.h` | `MIT` | Authored from scratch from `include/fastrpc/remote.h` and overflow-safe LE marshaling rules. |
-| `dispatcher/hmx_prefill.{h,spec.json,_skel.c}` | `MIT` | Authored from scratch from our own `tritspeed-android` `vk_hmx_bridge.c` & `hmx_prefill.idl` wire contract (no `qaic`). |
-| `tests/smoke_skel/*`, `tests/test_*.c`, `tests/test_dt_hexagon_ver.py`, `tests/run_*.sh` | `MIT` | Authored from scratch for host ASan+UBSan unit testing, `DT_HEXAGON_VER` post-link unit testing, and Hexagon v81 ELF/HMX link verification. |
+| `dispatcher/hmx_prefill.{h,spec.json,_skel.c}` | `MIT` | Authored from scratch from our own `tritspeed-android` `vk_hmx_bridge.c` & `hmx_prefill.idl` wire contract (no `qaic`), plus opt-in `NPU_KIT_EXPORT_QAIC_VERSION` (`<iface>_skel_invoke_qaic_version`) from `WORKER-POOL-SPEC.md` Section 5. |
+| `tests/smoke_skel/*`, `tests/test_*.c`, `tests/test_worker_pool_tsan.c`, `tests/test_dt_hexagon_ver.py`, `tests/run_*.sh` | `MIT` | Authored from scratch for host ASan+UBSan and TSan+`pthread` worker-pool testing, `DT_HEXAGON_VER` post-link unit testing, and Hexagon v81 ELF/HMX link verification. |
 
 ## Public Unauthenticated Qualcomm Documentation URLs for `include/tf_hap.h`
 
@@ -72,43 +73,60 @@ cookies or account sign-in on `2026-12-21`:
 
 ## Open Clean-Room & On-Device Notes
 
-### 1. QuRT (`include/tf_qurt.h`) — Single-Threaded Clean-Room Fallback
+### 1. QuRT (`include/tf_qurt.h`) — Default Single-Threaded Fallback & Opt-In 3-Worker Pool
 Qualcomm's *Hexagon QuRT RTOS User Guide* (`80-VB419-178`) requires Qualcomm
 account sign-in (`HTTP 302` redirect to `account.qualcomm.com`, `"isPublic": false`),
 and the public Hexagon SDK 6.7.0 web documentation (`80-77512-1`) contains no
-public QuRT ABI reference (no `qurt_thread_attr_t` struct layout or linkage
-specification). Furthermore, `worker_pool` is an SDK-pushed library rather than
-a DSP firmware export.
+public QuRT ABI reference. Under the clean-room rule, no gated QuRT
+documentation or SDK headers were ever consulted.
 
-Per the clean-room rule, we neither consulted gated QuRT documentation nor
-guessed QuRT ABI layouts. Instead, `include/tf_qurt.h` provides a clean-room
-single-threaded fallback:
-- `qurt_thread_create()` returns `-1` (no worker threads spawned), causing
-  kernels with a worker-pool fallback (such as `hmx_prefill_dsp.c`) to run
-  dequantization and interleaving directly on the RPC thread with bit-identical
-  numerical results.
-- Zero `qurt_*` dynamic symbols are imported by the resulting skeleton `.so`.
+`include/tf_qurt.h` supports two modes controlled by `NPU_KIT_WORKERS`:
+- **Default (`NPU_KIT_WORKERS=0` or unset):** clean-room single-threaded
+  fallback (`TF_QURT_SINGLE_THREADED == 1`). `qurt_thread_create()` returns
+  `-1` (no worker threads spawned), zero `qurt_*` dynamic symbols are imported,
+  and kernels such as `hmx_prefill_dsp.c` execute directly on the RPC thread
+  with bit-identical numerical results.
+- **Opt-in worker pool (`NPU_KIT_WORKERS=3`, via `build.sh --workers 3`):**
+  implemented strictly from the two-team behaviour-only specification
+  `WORKER-POOL-SPEC.md` (2026-12-21) and our own `hmx_prefill_dsp.c`:
+  - `qurt_thread_attr_t` is a 64-byte, 8-byte-aligned stack record populated by
+    inline byte/word stores (zero `qurt_thread_attr_*` imports, zero `memset`
+    calls in `qurt_thread_attr_init`).
+  - Only the exact 7 Section 2 DSP runtime symbols are declared with explicit
+    `default` visibility: `qurt_thread_get_id`, `qurt_thread_get_priority`,
+    `qurt_thread_create`, `qurt_thread_join`, `qurt_futex_wait`,
+    `qurt_futex_wake`, and `qurt_hvx_unlock`.
+  - Verified on host under ThreadSanitizer (`tests/test_worker_pool_tsan.c`)
+    and kept opt-in behind `NPU_KIT_WORKERS=3` (default `0`) until on-device
+    verification confirms bit-identical output and speedup.
 
-### 2. `DT_HEXAGON_VER` and First On-Device Verification
+### 2. Load-Compatibility Flags (`--add-dt-hexagon-ver` and `--export-qaic-version`)
 Upstream `ld.lld` emits standard ELF32 little-endian Hexagon shared objects
 (`EF_HEXAGON_MACH_V81 = 0x81`, `DT_SONAME`, SysV `DT_HASH`, `DF_SYMBOLIC`,
 zero `DT_NEEDED`, zero `DT_GNU_HASH`, `R_HEX_GLOB_DAT`/`R_HEX_JMP_SLOT`),
-without a vendor-specific `DT_HEXAGON_VER` dynamic tag.
+exporting `<iface>_skel_invoke` without vendor-specific tags or extra version
+symbols.
 
-An opt-in `--add-dt-hexagon-ver[=<val>]` flag (default OFF; default value `3`)
-is provided via `toolchain/dynamic-spare-slot.ld` + `toolchain/add-dt-hexagon-ver.py`
-in case on-device testing shows the cDSP loader requires `DT_HEXAGON_VER`
-(`0x70000001`).
+Per `WORKER-POOL-SPEC.md` Section 5, two independent opt-in flags (both **OFF**
+by default) are prepared for on-device cDSP loader compatibility testing:
+1. `--add-dt-hexagon-ver[=<val>]` (default value `3`): reserves one spare
+   8-byte `DT_NULL` slot via `toolchain/dynamic-spare-slot.ld` and writes
+   `DT_HEXAGON_VER` (`0x70000001`) in-place via `toolchain/add-dt-hexagon-ver.py`.
+2. `--export-qaic-version[=<val>]` (default value `0`): defines
+   `-DNPU_KIT_EXPORT_QAIC_VERSION=1 -DNPU_KIT_QAIC_VERSION=<val>U` to export
+   `uint32_t <iface>_skel_invoke_qaic_version` (`OBJECT GLOBAL DEFAULT`, size 4).
 
-The following runtime behaviours are explicitly marked for first on-device
-verification (Step 5 of the verification plan):
+The following runtime behaviours are explicitly marked for on-device
+verification:
 1. Confirming whether the cDSP unsigned-PD loader accepts an upstream LLD `.so`
-   without `DT_HEXAGON_VER` (and testing `--add-dt-hexagon-ver` if required).
+   without `DT_HEXAGON_VER` or `<iface>_skel_invoke_qaic_version` (and testing
+   `--add-dt-hexagon-ver` / `--export-qaic-version` if required).
 2. Confirming `HAP_power_set` returns `0` and raises cDSP clocks (validating
    `HAP_power_request_t` layout against observed timing).
 3. Confirming `HAP_compute_res_acquire` returns a valid VTCM pointer and HMX
    lock-path selection (`LOCK_4` / `LOCK_3` / legacy) matches device capability.
-4. Confirming bit-identical FP16 output / logit hashes against the baseline.
+4. Confirming bit-identical FP16 output / logit hashes across single-threaded
+   (`--workers 0`) and 3-worker (`--workers 3`) builds.
 
 ### 3. LLD Hexagon Inter-Section `.text` Padding
 Upstream `lld/ELF/Arch/Hexagon.cpp` does not override `trapInstr`, so LLD

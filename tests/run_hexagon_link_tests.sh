@@ -12,6 +12,9 @@
 
 set -euo pipefail
 
+# Ensure caller environment cannot pollute default single-threaded test builds.
+unset NPU_KIT_WORKERS
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
@@ -71,6 +74,129 @@ verify_hmx_packets() {
         exit 1
     fi
     echo "PASS [${label}]: HMX disassembly verified (bias=mxmem2, mxclracc.hf, ${paired_count} paired act:deep+weight packet(s), mxmem:after.hf=acc)"
+}
+
+verify_qaic_version_value() {
+    local so_path="$1"
+    local sym_name="$2"
+    local expected_val="$3"
+    local label="$4"
+
+    python3 - "${so_path}" "${sym_name}" "${expected_val}" "${label}" <<'PY'
+import struct, sys
+
+so_path, sym_name, expected_s, label = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+expected = int(expected_s, 0)
+
+with open(so_path, "rb") as f:
+    data = f.read()
+
+e_shoff, = struct.unpack_from("<I", data, 32)
+e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHH", data, 46)
+
+shdrs = []
+for i in range(e_shnum):
+    off = e_shoff + i * e_shentsize
+    shdrs.append(struct.unpack_from("<10I", data, off))
+
+def read_cstr(blob, pos):
+    end = blob.find(b"\x00", pos)
+    return blob[pos:end].decode("ascii", errors="replace")
+
+dynsym_idx = None
+for i, sh in enumerate(shdrs):
+    if sh[1] == 11:  # SHT_DYNSYM
+        dynsym_idx = i
+        break
+assert dynsym_idx is not None, f"FAIL [{label}]: missing SHT_DYNSYM"
+
+ds_off = shdrs[dynsym_idx][4]
+ds_size = shdrs[dynsym_idx][5]
+ds_link = shdrs[dynsym_idx][6]
+ds_entsize = shdrs[dynsym_idx][9]
+str_off = shdrs[ds_link][4]
+str_size = shdrs[ds_link][5]
+dynstr = data[str_off:str_off + str_size]
+
+found = None
+for off in range(ds_off, ds_off + ds_size, ds_entsize):
+    st_name, st_value, st_size, st_info, st_other, st_shndx = struct.unpack_from("<IIIBBH", data, off)
+    name = read_cstr(dynstr, st_name)
+    if name == sym_name:
+        found = (st_value, st_size, st_info, st_other, st_shndx)
+        break
+
+assert found is not None, f"FAIL [{label}]: symbol {sym_name} not in .dynsym"
+st_value, st_size, st_info, st_other, st_shndx = found
+st_bind = st_info >> 4
+st_type = st_info & 0xF
+st_vis = st_other & 0x3
+assert st_size == 4, f"FAIL [{label}]: {sym_name} size={st_size} != 4"
+assert st_bind == 1, f"FAIL [{label}]: {sym_name} bind={st_bind} != STB_GLOBAL"
+assert st_type == 1, f"FAIL [{label}]: {sym_name} type={st_type} != STT_OBJECT"
+assert st_vis == 0, f"FAIL [{label}]: {sym_name} vis={st_vis} != STV_DEFAULT"
+assert 0 < st_shndx < len(shdrs), f"FAIL [{label}]: {sym_name} invalid shndx={st_shndx} (shnum={len(shdrs)})"
+
+sec = shdrs[st_shndx]
+sh_type, sh_addr, sh_offset, sh_size = sec[1], sec[3], sec[4], sec[5]
+assert sh_type in (1, 8), f"FAIL [{label}]: {sym_name} unexpected section type={sh_type} (expected SHT_PROGBITS=1 or SHT_NOBITS=8)"
+delta = st_value - sh_addr
+assert 0 <= delta <= sh_size - 4, f"FAIL [{label}]: {sym_name} out of section bounds (st_value=0x{st_value:x}, sh_addr=0x{sh_addr:x}, sh_size={sh_size})"
+if sh_type == 8:  # SHT_NOBITS (.bss)
+    actual = 0
+else:  # SHT_PROGBITS (.data / .rodata)
+    assert sh_offset + delta + 4 <= len(data), f"FAIL [{label}]: {sym_name} file offset out of range"
+    actual, = struct.unpack_from("<I", data, sh_offset + delta)
+
+assert actual == expected, f"FAIL [{label}]: {sym_name} value={actual} != expected {expected}"
+print(f"PASS [{label}]: {sym_name} verified OBJECT GLOBAL DEFAULT size=4 value={actual} (0x{actual:x})")
+PY
+}
+
+verify_workers3_symbols() {
+    local so_path="$1"
+    local label="$2"
+    local dynsym symtab
+
+    dynsym="$("${READELF_BIN}" --dyn-syms -W "${so_path}")"
+    symtab="$("${READELF_BIN}" -s -W "${so_path}")"
+
+    local expected_qurt=(
+        qurt_thread_get_id
+        qurt_thread_get_priority
+        qurt_thread_create
+        qurt_thread_join
+        qurt_futex_wait
+        qurt_futex_wake
+        qurt_hvx_unlock
+    )
+    for sym in "${expected_qurt[@]}"; do
+        if ! grep -Eq "GLOBAL[[:space:]]+DEFAULT[[:space:]]+UND[[:space:]]+${sym}$" <<< "${dynsym}"; then
+            echo "FAIL [${label}]: missing GLOBAL DEFAULT UND ${sym} in .dynsym" >&2
+            echo "${dynsym}" >&2
+            exit 1
+        fi
+    done
+
+    local allowed_re='^(qurt_thread_get_id|qurt_thread_get_priority|qurt_thread_create|qurt_thread_join|qurt_futex_wait|qurt_futex_wake|qurt_hvx_unlock)$'
+    local bad_qurt
+    bad_qurt="$(awk -v re="${allowed_re}" '$1 ~ /^[0-9]+:$/ && $8 ~ /^qurt_/ && $8 !~ re { print $8 }' <<< "${dynsym}")"
+    if [[ -n "${bad_qurt}" ]]; then
+        echo "FAIL [${label}]: unexpected qurt_* symbol(s) in .dynsym: ${bad_qurt}" >&2
+        exit 1
+    fi
+
+    if grep -Eq "UND[[:space:]]+memcpy$" <<< "${dynsym}"; then
+        echo "FAIL [${label}]: unexpected memcpy import in .dynsym" >&2
+        exit 1
+    fi
+
+    if ! awk '$1 ~ /^[0-9]+:$/ && ($3 == "49152" || tolower($3) == "0xc000") && $4 == "OBJECT" && $7 != "UND" && $8 == "g_worker_stacks" { found = 1 } END { exit(found ? 0 : 1) }' <<< "${symtab}"; then
+        echo "FAIL [${label}]: expected g_worker_stacks (49152 bytes) in .symtab/.bss" >&2
+        exit 1
+    fi
+
+    echo "PASS [${label}]: exact 7 qurt_* imports, 0 qurt_thread_attr_*, 0 memcpy, g_worker_stacks (49152 B) present"
 }
 
 echo "=== 1. Building & verifying tests/smoke_skel -> libnpu_smoke_skel.so (default, no DT_HEXAGON_VER) ==="
@@ -181,6 +307,110 @@ echo ""
 echo "--- libnpu_smoke_skel.so (--add-dt-hexagon-ver) program/section/dynamic headers ---"
 "${READELF_BIN}" -l -S -d -W "${SMOKE_HEXVER3_SO}"
 
+echo ""
+echo "=== 1e. Building & verifying libnpu_smoke_skel.so with --export-qaic-version (default=0) ==="
+SMOKE_QVER0_DIR="${TMPDIR_LINK}/smoke_qver0"
+mkdir -p "${SMOKE_QVER0_DIR}"
+SMOKE_QVER0_SO="${SMOKE_QVER0_DIR}/libnpu_smoke_skel.so"
+"${REPO_ROOT}/build.sh" \
+    --name npu_smoke \
+    --out "${SMOKE_QVER0_SO}" \
+    --toolchain "${TOOLCHAIN_DIR}" \
+    --arch "${ARCH}" \
+    --export-qaic-version \
+    --src "${REPO_ROOT}/tests/smoke_skel/smoke_dsp.c" \
+    --src "${REPO_ROOT}/tests/smoke_skel/smoke_skel.c" \
+    -I "${REPO_ROOT}/tests/smoke_skel"
+
+verify_hmx_packets "${SMOKE_QVER0_SO}" "libnpu_smoke_skel.so (--export-qaic-version)"
+verify_qaic_version_value "${SMOKE_QVER0_SO}" "npu_smoke_skel_invoke_qaic_version" 0 "smoke --export-qaic-version"
+
+echo ""
+echo "=== 1f. Building & verifying libnpu_smoke_skel.so with --export-qaic-version=10042 ==="
+SMOKE_QVERN_DIR="${TMPDIR_LINK}/smoke_qvern"
+mkdir -p "${SMOKE_QVERN_DIR}"
+SMOKE_QVERN_SO="${SMOKE_QVERN_DIR}/libnpu_smoke_skel.so"
+"${REPO_ROOT}/build.sh" \
+    --name npu_smoke \
+    --out "${SMOKE_QVERN_SO}" \
+    --toolchain "${TOOLCHAIN_DIR}" \
+    --arch "${ARCH}" \
+    --export-qaic-version=10042 \
+    --src "${REPO_ROOT}/tests/smoke_skel/smoke_dsp.c" \
+    --src "${REPO_ROOT}/tests/smoke_skel/smoke_skel.c" \
+    -I "${REPO_ROOT}/tests/smoke_skel"
+
+verify_hmx_packets "${SMOKE_QVERN_SO}" "libnpu_smoke_skel.so (--export-qaic-version=10042)"
+verify_qaic_version_value "${SMOKE_QVERN_SO}" "npu_smoke_skel_invoke_qaic_version" 10042 "smoke --export-qaic-version=10042"
+
+echo ""
+echo "=== 1g. Verifying NPU_KIT_WORKERS env var, --workers=0 CLI override, and --workers=2 [NOTE] ==="
+QURT_PROBE_DIR="${TMPDIR_LINK}/qurt_env_probe"
+mkdir -p "${QURT_PROBE_DIR}"
+cat > "${QURT_PROBE_DIR}/qurt_env_probe.c" <<'EOF'
+#include "tf_qurt.h"
+#include "remote.h"
+
+__attribute__((visibility("default")))
+int qurt_env_probe_skel_invoke(uint32_t sc, remote_arg *pra) {
+    (void)sc;
+    (void)pra;
+    qurt_thread_t tid = qurt_thread_get_id();
+    int rc = qurt_hvx_unlock();
+    return (int)tid + rc;
+}
+EOF
+
+PROBE_ENV_W3_SO="${QURT_PROBE_DIR}/libqurt_env_w3_skel.so"
+NPU_KIT_WORKERS=3 "${REPO_ROOT}/build.sh" \
+    --name qurt_env_probe \
+    --out "${PROBE_ENV_W3_SO}" \
+    --toolchain "${TOOLCHAIN_DIR}" \
+    --arch "${ARCH}" \
+    --src "${QURT_PROBE_DIR}/qurt_env_probe.c"
+
+PROBE_W3_DYNSYM="$("${READELF_BIN}" --dyn-syms -W "${PROBE_ENV_W3_SO}")"
+for sym in qurt_thread_get_id qurt_hvx_unlock; do
+    if ! grep -Eq "GLOBAL[[:space:]]+DEFAULT[[:space:]]+UND[[:space:]]+${sym}$" <<< "${PROBE_W3_DYNSYM}"; then
+        echo "FAIL [NPU_KIT_WORKERS=3 env]: expected ${sym} GLOBAL DEFAULT UND in .dynsym" >&2
+        echo "${PROBE_W3_DYNSYM}" >&2
+        exit 1
+    fi
+done
+echo "PASS [NPU_KIT_WORKERS=3 env]: enables 7-import QuRT runtime interface"
+
+PROBE_OVERRIDE_W0_SO="${QURT_PROBE_DIR}/libqurt_env_w0_skel.so"
+NPU_KIT_WORKERS=3 "${REPO_ROOT}/build.sh" \
+    --name qurt_env_probe \
+    --out "${PROBE_OVERRIDE_W0_SO}" \
+    --toolchain "${TOOLCHAIN_DIR}" \
+    --arch "${ARCH}" \
+    --workers=0 \
+    --src "${QURT_PROBE_DIR}/qurt_env_probe.c"
+
+if "${READELF_BIN}" --dyn-syms -W "${PROBE_OVERRIDE_W0_SO}" | grep -Eq "UND[[:space:]]+qurt_"; then
+    echo "FAIL [NPU_KIT_WORKERS=3 --workers=0]: unexpected qurt_* import after --workers=0 override" >&2
+    exit 1
+fi
+echo "PASS [NPU_KIT_WORKERS=3 --workers=0]: overrides back to single-threaded (0 qurt_*)"
+
+PROBE_W2_SO="${QURT_PROBE_DIR}/libqurt_env_w2_skel.so"
+PROBE_W2_STDERR="${QURT_PROBE_DIR}/w2_stderr.txt"
+"${REPO_ROOT}/build.sh" \
+    --name qurt_env_probe \
+    --out "${PROBE_W2_SO}" \
+    --toolchain "${TOOLCHAIN_DIR}" \
+    --arch "${ARCH}" \
+    --workers=2 \
+    --src "${QURT_PROBE_DIR}/qurt_env_probe.c" \
+    2> "${PROBE_W2_STDERR}"
+if ! grep -Fq "[NOTE]" "${PROBE_W2_STDERR}"; then
+    echo "FAIL [--workers=2]: expected non-fatal [NOTE] on stderr" >&2
+    cat "${PROBE_W2_STDERR}" >&2
+    exit 1
+fi
+echo "PASS [--workers=2]: emitted non-fatal [NOTE] and built cleanly"
+
 if [[ -n "${TRITSPEED_DIR:-}" ]]; then
     echo ""
     echo "=== 2. Building & verifying tritspeed hmx_prefill -> libhmx_prefill_skel.so (default) ==="
@@ -267,6 +497,136 @@ if [[ -n "${TRITSPEED_DIR:-}" ]]; then
     echo ""
     echo "--- libhmx_prefill_skel.so (--add-dt-hexagon-ver) program/section/dynamic headers ---"
     "${READELF_BIN}" -l -S -d -W "${HMX_HEXVER_SO}"
+
+    echo ""
+    echo "=== 2c. Building & verifying libhmx_prefill_skel.so with --workers 3 ==="
+    HMX_W3_DIR="${TMPDIR_LINK}/hmx_workers3"
+    mkdir -p "${HMX_W3_DIR}"
+    HMX_W3_SO="${HMX_W3_DIR}/libhmx_prefill_skel.so"
+    "${REPO_ROOT}/build.sh" \
+        --name hmx_prefill \
+        --out "${HMX_W3_SO}" \
+        --toolchain "${TOOLCHAIN_DIR}" \
+        --arch "${ARCH}" \
+        --compat-headers \
+        --workers 3 \
+        --src "${HMX_SRC_DIR}/hmx_prefill_dsp.c" \
+        --src "${REPO_ROOT}/dispatcher/hmx_prefill_skel.c" \
+        -I "${HMX_SRC_DIR}"
+
+    verify_hmx_packets "${HMX_W3_SO}" "libhmx_prefill_skel.so (--workers 3)"
+    verify_workers3_symbols "${HMX_W3_SO}" "libhmx_prefill_skel.so (--workers 3)"
+
+    echo ""
+    echo "=== 2c-env. Verifying NPU_KIT_WORKERS=3 env and --workers=0 override on libhmx_prefill_skel.so ==="
+    HMX_ENV_W3_DIR="${TMPDIR_LINK}/hmx_env_workers3"
+    mkdir -p "${HMX_ENV_W3_DIR}"
+    HMX_ENV_W3_SO="${HMX_ENV_W3_DIR}/libhmx_prefill_skel.so"
+    NPU_KIT_WORKERS=3 "${REPO_ROOT}/build.sh" \
+        --name hmx_prefill \
+        --out "${HMX_ENV_W3_SO}" \
+        --toolchain "${TOOLCHAIN_DIR}" \
+        --arch "${ARCH}" \
+        --compat-headers \
+        --src "${HMX_SRC_DIR}/hmx_prefill_dsp.c" \
+        --src "${REPO_ROOT}/dispatcher/hmx_prefill_skel.c" \
+        -I "${HMX_SRC_DIR}"
+    verify_workers3_symbols "${HMX_ENV_W3_SO}" "libhmx_prefill_skel.so (NPU_KIT_WORKERS=3 env)"
+    if ! cmp -s "${HMX_W3_SO}" "${HMX_ENV_W3_SO}"; then
+        echo "FAIL [hmx_prefill NPU_KIT_WORKERS=3 env]: output differs from --workers 3" >&2
+        exit 1
+    fi
+    echo "PASS [hmx_prefill NPU_KIT_WORKERS=3 env]: bit-identical to --workers 3"
+
+    HMX_ENV_W0_DIR="${TMPDIR_LINK}/hmx_env_workers0"
+    mkdir -p "${HMX_ENV_W0_DIR}"
+    HMX_ENV_W0_SO="${HMX_ENV_W0_DIR}/libhmx_prefill_skel.so"
+    NPU_KIT_WORKERS=3 "${REPO_ROOT}/build.sh" \
+        --name hmx_prefill \
+        --out "${HMX_ENV_W0_SO}" \
+        --toolchain "${TOOLCHAIN_DIR}" \
+        --arch "${ARCH}" \
+        --compat-headers \
+        --workers=0 \
+        --src "${HMX_SRC_DIR}/hmx_prefill_dsp.c" \
+        --src "${REPO_ROOT}/dispatcher/hmx_prefill_skel.c" \
+        -I "${HMX_SRC_DIR}"
+    if "${READELF_BIN}" --dyn-syms -W "${HMX_ENV_W0_SO}" | grep -Eq "UND[[:space:]]+qurt_"; then
+        echo "FAIL [hmx_prefill NPU_KIT_WORKERS=3 --workers=0]: unexpected qurt_* import" >&2
+        exit 1
+    fi
+    if ! cmp -s "${HMX_SO}" "${HMX_ENV_W0_SO}"; then
+        echo "FAIL [hmx_prefill NPU_KIT_WORKERS=3 --workers=0]: output differs from default single-threaded build" >&2
+        exit 1
+    fi
+    echo "PASS [hmx_prefill NPU_KIT_WORKERS=3 --workers=0]: bit-identical to single-threaded default (0 qurt_*)"
+
+    echo ""
+    echo "--- libhmx_prefill_skel.so (--workers 3) dynamic symbols (--dyn-syms -W) ---"
+    "${READELF_BIN}" --dyn-syms -W "${HMX_W3_SO}"
+
+    echo ""
+    echo "=== 2d. Building & verifying libhmx_prefill_skel.so with --export-qaic-version (default=0) ==="
+    HMX_QVER0_DIR="${TMPDIR_LINK}/hmx_qver0"
+    mkdir -p "${HMX_QVER0_DIR}"
+    HMX_QVER0_SO="${HMX_QVER0_DIR}/libhmx_prefill_skel.so"
+    "${REPO_ROOT}/build.sh" \
+        --name hmx_prefill \
+        --out "${HMX_QVER0_SO}" \
+        --toolchain "${TOOLCHAIN_DIR}" \
+        --arch "${ARCH}" \
+        --compat-headers \
+        --export-qaic-version \
+        --src "${HMX_SRC_DIR}/hmx_prefill_dsp.c" \
+        --src "${REPO_ROOT}/dispatcher/hmx_prefill_skel.c" \
+        -I "${HMX_SRC_DIR}"
+
+    verify_hmx_packets "${HMX_QVER0_SO}" "libhmx_prefill_skel.so (--export-qaic-version)"
+    verify_qaic_version_value "${HMX_QVER0_SO}" "hmx_prefill_skel_invoke_qaic_version" 0 "hmx_prefill --export-qaic-version"
+
+    echo ""
+    echo "=== 2e. Building & verifying libhmx_prefill_skel.so with --export-qaic-version=10042 ==="
+    HMX_QVERN_DIR="${TMPDIR_LINK}/hmx_qvern"
+    mkdir -p "${HMX_QVERN_DIR}"
+    HMX_QVERN_SO="${HMX_QVERN_DIR}/libhmx_prefill_skel.so"
+    "${REPO_ROOT}/build.sh" \
+        --name hmx_prefill \
+        --out "${HMX_QVERN_SO}" \
+        --toolchain "${TOOLCHAIN_DIR}" \
+        --arch "${ARCH}" \
+        --compat-headers \
+        --export-qaic-version=10042 \
+        --src "${HMX_SRC_DIR}/hmx_prefill_dsp.c" \
+        --src "${REPO_ROOT}/dispatcher/hmx_prefill_skel.c" \
+        -I "${HMX_SRC_DIR}"
+
+    verify_hmx_packets "${HMX_QVERN_SO}" "libhmx_prefill_skel.so (--export-qaic-version=10042)"
+    verify_qaic_version_value "${HMX_QVERN_SO}" "hmx_prefill_skel_invoke_qaic_version" 10042 "hmx_prefill --export-qaic-version=10042"
+
+    echo ""
+    echo "=== 2f. Building & verifying libhmx_prefill_skel.so combined (--workers 3 --add-dt-hexagon-ver --export-qaic-version) ==="
+    HMX_COMBO_DIR="${TMPDIR_LINK}/hmx_combo"
+    mkdir -p "${HMX_COMBO_DIR}"
+    HMX_COMBO_SO="${HMX_COMBO_DIR}/libhmx_prefill_skel.so"
+    "${REPO_ROOT}/build.sh" \
+        --name hmx_prefill \
+        --out "${HMX_COMBO_SO}" \
+        --toolchain "${TOOLCHAIN_DIR}" \
+        --arch "${ARCH}" \
+        --compat-headers \
+        --workers 3 \
+        --add-dt-hexagon-ver \
+        --export-qaic-version \
+        --src "${HMX_SRC_DIR}/hmx_prefill_dsp.c" \
+        --src "${REPO_ROOT}/dispatcher/hmx_prefill_skel.c" \
+        -I "${HMX_SRC_DIR}"
+
+    verify_hmx_packets "${HMX_COMBO_SO}" "libhmx_prefill_skel.so (combined)"
+    verify_workers3_symbols "${HMX_COMBO_SO}" "libhmx_prefill_skel.so (combined)"
+    verify_qaic_version_value "${HMX_COMBO_SO}" "hmx_prefill_skel_invoke_qaic_version" 0 "hmx_prefill (combined)"
+    "${READELF_BIN}" -h -l -S -d -r --dyn-syms -W "${HMX_COMBO_SO}" >/dev/null
+    "${READELF_BIN}" -d "${HMX_COMBO_SO}" | grep -Eq '^[[:space:]]*0x70000001[[:space:]]+\(HEXAGON_VER\)[[:space:]]+(3|0x3)[[:space:]]*$' \
+        || { echo "FAIL [hmx_prefill combined]: missing DT_HEXAGON_VER=3" >&2; exit 1; }
 fi
 
 echo ""

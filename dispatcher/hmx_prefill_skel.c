@@ -101,3 +101,11 @@ int hmx_prefill_skel_invoke(uint32_t _sc, remote_arg *_pra)
             return AEE_EUNSUPPORTED;
     }
 }
+
+#if defined(NPU_KIT_EXPORT_QAIC_VERSION) && NPU_KIT_EXPORT_QAIC_VERSION
+#ifndef NPU_KIT_QAIC_VERSION
+#define NPU_KIT_QAIC_VERSION 0U
+#endif
+__attribute__((visibility("default")))
+uint32_t hmx_prefill_skel_invoke_qaic_version = (uint32_t)(NPU_KIT_QAIC_VERSION);
+#endif

@@ -9,7 +9,8 @@
 # Usage:
 #   build.sh --name <iface_name> --out <output.so> --src <file.c> [--src <file2.c> ...] \
 #            [-I <incdir> ...] [-D <macro> ...] [--compat-headers] [--toolchain <dir>] \
-#            [--arch v81] [--add-dt-hexagon-ver[=<val>]] [--no-verify]
+#            [--arch v81] [--workers <N>] [--add-dt-hexagon-ver[=<val>]] \
+#            [--export-qaic-version[=<val>]] [--no-verify]
 
 set -euo pipefail
 
@@ -20,7 +21,8 @@ usage() {
 Usage:
   build.sh --name <iface_name> --out <output.so> --src <file.c> [--src <file2.c> ...] \
            [-I <incdir> ...] [-D <macro> ...] [--compat-headers] [--toolchain <dir>] \
-           [--arch v81] [--add-dt-hexagon-ver[=<val>]] [--no-verify]
+           [--arch v81] [--workers <N>] [--add-dt-hexagon-ver[=<val>]] \
+           [--export-qaic-version[=<val>]] [--no-verify]
 
 Options:
   --name <iface_name>  FastRPC interface name (expects exported <iface_name>_skel_invoke)
@@ -31,9 +33,17 @@ Options:
   --compat-headers     Add include/compat/ (HAP_power.h, HAP_compute_res.h, qurt_*.h shims)
   --toolchain <dir>    Upstream Hexagon LLVM prefix (default: $NPU_TOOLCHAIN_DIR or $HOME/opt/hexagon-llvm)
   --arch <vNN>         Hexagon architecture revision (requires HMX-capable v68+; default: v81)
+  --workers <N>        HVX worker-pool mode (default: ${NPU_KIT_WORKERS:-0}; 0 = single-threaded,
+                       any >0 e.g. 3 passes -DNPU_KIT_WORKERS=<N> to enable the 7-import QuRT
+                       runtime interface in tf_qurt.h — the kernel source itself, e.g.
+                       hmx_prefill_dsp.c's #define N_WORKERS 3U, governs actual thread count;
+                       also accepts --workers=<N>)
   --add-dt-hexagon-ver[=<val>]
                        Opt-in post-link injection of DT_HEXAGON_VER (0x70000001); default value: 3
                        (off by default; when omitted, output is bit-for-bit plain upstream LLD)
+  --export-qaic-version[=<val>]
+                       Opt-in export of uint32_t <iface_name>_skel_invoke_qaic_version; default: 0
+                       (off by default; decimal or 0x... hex uint32)
   --no-verify          Skip post-link ELF and disassembly verification
   -h, --help           Show this help message
 EOF
@@ -47,8 +57,11 @@ DEF_FLAGS=()
 COMPAT_HEADERS=0
 TOOLCHAIN_DIR=""
 ARCH="v81"
+WORKERS="${NPU_KIT_WORKERS:-0}"
 ADD_DT_HEXAGON_VER=0
 DT_HEXAGON_VER=""
+EXPORT_QAIC_VERSION=0
+QAIC_VERSION_RAW=""
 VERIFY=1
 
 while [[ $# -gt 0 ]]; do
@@ -100,6 +113,19 @@ while [[ $# -gt 0 ]]; do
             ARCH="$2"
             shift 2
             ;;
+        --workers)
+            [[ $# -ge 2 ]] || { echo "ERROR: --workers requires an argument" >&2; exit 2; }
+            WORKERS="$2"
+            shift 2
+            ;;
+        --workers=*)
+            WORKERS="${1#--workers=}"
+            if [[ -z "${WORKERS}" ]]; then
+                echo "ERROR: --workers=<N> requires a non-empty value" >&2
+                exit 2
+            fi
+            shift
+            ;;
         --add-dt-hexagon-ver)
             ADD_DT_HEXAGON_VER=1
             DT_HEXAGON_VER="3"
@@ -110,6 +136,20 @@ while [[ $# -gt 0 ]]; do
             DT_HEXAGON_VER="${1#--add-dt-hexagon-ver=}"
             if [[ -z "${DT_HEXAGON_VER}" ]]; then
                 echo "ERROR: --add-dt-hexagon-ver=<val> requires a non-empty value" >&2
+                exit 2
+            fi
+            shift
+            ;;
+        --export-qaic-version)
+            EXPORT_QAIC_VERSION=1
+            QAIC_VERSION_RAW="0"
+            shift
+            ;;
+        --export-qaic-version=*)
+            EXPORT_QAIC_VERSION=1
+            QAIC_VERSION_RAW="${1#--export-qaic-version=}"
+            if [[ -z "${QAIC_VERSION_RAW}" ]]; then
+                echo "ERROR: --export-qaic-version=<val> requires a non-empty value" >&2
                 exit 2
             fi
             shift
@@ -146,6 +186,20 @@ if [[ ! "${ARCH}" =~ ^v[0-9]+$ ]]; then
     echo "ERROR: --arch must match v<NN> (e.g., v81), got '${ARCH}'" >&2
     exit 2
 fi
+if [[ ! "${WORKERS}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: --workers must be a non-negative integer, got '${WORKERS}'" >&2
+    exit 2
+fi
+WORKERS_STRIPPED="${WORKERS#"${WORKERS%%[!0]*}"}"
+WORKERS_STRIPPED="${WORKERS_STRIPPED:-0}"
+if [[ ${#WORKERS_STRIPPED} -gt 9 ]]; then
+    echo "ERROR: --workers value out of range: '${WORKERS}'" >&2
+    exit 2
+fi
+WORKERS_NUM=$((WORKERS_STRIPPED))
+if [[ ${WORKERS_NUM} -gt 0 && ${WORKERS_NUM} -ne 3 ]]; then
+    echo "[NOTE] --workers=${WORKERS_NUM} enables the 7-import QuRT runtime interface in tf_qurt.h; the kernel source itself (e.g., hmx_prefill_dsp.c's #define N_WORKERS 3U) governs actual worker thread count." >&2
+fi
 
 DT_HEXAGON_VER_DEC=""
 DT_HEXAGON_VER_HEX=""
@@ -178,6 +232,27 @@ print(v)
         exit 2
     fi
     DT_HEXAGON_VER_HEX="$(printf '0x%x' "${DT_HEXAGON_VER_DEC}")"
+fi
+
+QAIC_VERSION_DEC=""
+if [[ ${EXPORT_QAIC_VERSION} -eq 1 ]]; then
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "ERROR: python3 is required for --export-qaic-version" >&2
+        exit 1
+    fi
+    if ! QAIC_VERSION_DEC="$(python3 -c '
+import re, sys
+s = sys.argv[1].strip()
+if not re.match(r"^(0[xX][0-9a-fA-F]+|[0-9]+)$", s):
+    sys.exit(1)
+v = int(s, 16 if s.startswith(("0x", "0X")) else 10)
+if v < 0 or v > 0xFFFFFFFF:
+    sys.exit(1)
+print(v)
+' "${QAIC_VERSION_RAW}")"; then
+        echo "ERROR: --export-qaic-version value must be a uint32 (decimal or 0x... hex), got '${QAIC_VERSION_RAW}'" >&2
+        exit 2
+    fi
 fi
 
 # Auto-discover toolchain: --toolchain > $NPU_TOOLCHAIN_DIR > $HOME/opt/hexagon-llvm
@@ -239,6 +314,14 @@ for inc in ${INC_DIRS[@]+"${INC_DIRS[@]}"}; do
     INCLUDE_FLAGS+=(-I"${inc}")
 done
 
+KIT_DEF_FLAGS=()
+if [[ ${WORKERS_NUM} -gt 0 ]]; then
+    KIT_DEF_FLAGS+=("-DNPU_KIT_WORKERS=${WORKERS_NUM}")
+fi
+if [[ ${EXPORT_QAIC_VERSION} -eq 1 ]]; then
+    KIT_DEF_FLAGS+=("-DNPU_KIT_EXPORT_QAIC_VERSION=1" "-DNPU_KIT_QAIC_VERSION=${QAIC_VERSION_DEC}U")
+fi
+
 TMP_OBJ_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_OBJ_DIR}"' EXIT
 
@@ -252,7 +335,7 @@ for src in "${SRCS[@]}"; do
     base="$(basename "${src}")"
     obj="${TMP_OBJ_DIR}/$(printf '%02d' "${idx}")_${base%.c}.o"
     echo "[CC ] ${src}"
-    "${CLANG_BIN}" "${CFLAGS_ARR[@]}" "${INCLUDE_FLAGS[@]}" ${DEF_FLAGS[@]+"${DEF_FLAGS[@]}"} -c "${src}" -o "${obj}"
+    "${CLANG_BIN}" "${CFLAGS_ARR[@]}" "${INCLUDE_FLAGS[@]}" ${KIT_DEF_FLAGS[@]+"${KIT_DEF_FLAGS[@]}"} ${DEF_FLAGS[@]+"${DEF_FLAGS[@]}"} -c "${src}" -o "${obj}"
     OBJS+=("${obj}")
     idx=$((idx + 1))
 done
@@ -444,6 +527,23 @@ if ! awk -v sym="${EXPECTED_INVOKE}" '
     fail "Expected exported FUNC GLOBAL DEFAULT symbol '${EXPECTED_INVOKE}' not found in .dynsym"
 fi
 
+EXPECTED_QAIC_VER_SYM="${IFACE_NAME}_skel_invoke_qaic_version"
+if [[ ${EXPORT_QAIC_VERSION} -eq 1 ]]; then
+    if ! awk -v sym="${EXPECTED_QAIC_VER_SYM}" '
+        $1 ~ /^[0-9]+:$/ && ($3 == "4" || tolower($3) == "0x4") && $4 == "OBJECT" && $5 == "GLOBAL" && $6 == "DEFAULT" && $7 != "UND" && $8 == sym { found = 1 }
+        END { exit(found ? 0 : 1) }
+    ' <<< "${DYNSYM_OUT}"; then
+        fail "Expected exported OBJECT GLOBAL DEFAULT size-4 symbol '${EXPECTED_QAIC_VER_SYM}' not found in .dynsym"
+    fi
+else
+    if awk -v sym="${EXPECTED_QAIC_VER_SYM}" '
+        $1 ~ /^[0-9]+:$/ && $8 == sym { found = 1 }
+        END { exit(found ? 0 : 1) }
+    ' <<< "${DYNSYM_OUT}"; then
+        fail "Unexpected '${EXPECTED_QAIC_VER_SYM}' symbol found in .dynsym when --export-qaic-version was not requested"
+    fi
+fi
+
 UNRESOLVED_HEXAGON="$(awk '
     $1 ~ /^[0-9]+:$/ && $7 == "UND" && $8 ~ /^__hexagon/ { print $8 }
 ' <<< "${DYNSYM_OUT}")"
@@ -451,11 +551,21 @@ if [[ -n "${UNRESOLVED_HEXAGON}" ]]; then
     fail "Unresolved __hexagon* compiler helper(s) in .dynsym: ${UNRESOLVED_HEXAGON}"
 fi
 
-UNRESOLVED_QURT="$(awk '
-    $1 ~ /^[0-9]+:$/ && $7 == "UND" && $8 ~ /^qurt_/ { print $8 }
-' <<< "${DYNSYM_OUT}")"
-if [[ -n "${UNRESOLVED_QURT}" ]]; then
-    fail "Unresolved qurt_* symbol(s) in .dynsym: ${UNRESOLVED_QURT}"
+if [[ ${WORKERS_NUM} -eq 0 ]]; then
+    UNRESOLVED_QURT="$(awk '
+        $1 ~ /^[0-9]+:$/ && $7 == "UND" && $8 ~ /^qurt_/ { print $8 }
+    ' <<< "${DYNSYM_OUT}")"
+    if [[ -n "${UNRESOLVED_QURT}" ]]; then
+        fail "Unresolved qurt_* symbol(s) in .dynsym: ${UNRESOLVED_QURT}"
+    fi
+else
+    ALLOWED_QURT_RE='^(qurt_thread_get_id|qurt_thread_get_priority|qurt_thread_create|qurt_thread_join|qurt_futex_wait|qurt_futex_wake|qurt_hvx_unlock)$'
+    DISALLOWED_QURT="$(awk -v re="${ALLOWED_QURT_RE}" '
+        $1 ~ /^[0-9]+:$/ && $7 == "UND" && $8 ~ /^qurt_/ && $8 !~ re { print $8 }
+    ' <<< "${DYNSYM_OUT}")"
+    if [[ -n "${DISALLOWED_QURT}" ]]; then
+        fail "Disallowed unresolved qurt_* symbol(s) in .dynsym (only the 7 Section-2 imports are permitted): ${DISALLOWED_QURT}"
+    fi
 fi
 
 LIBM_REGEX='^(exp|expf|expl|exp2|exp2f|expm1|expm1f|log|logf|logl|log2|log2f|log10|log10f|log1p|log1pf|sqrt|sqrtf|sqrtl|cbrt|cbrtf|pow|powf|powl|hypot|hypotf|sin|sinf|sinl|cos|cosf|cosl|tan|tanf|tanl|asin|asinf|acos|acosf|atan|atanf|atan2|atan2f|sinh|sinhf|cosh|coshf|tanh|tanhf|asinh|asinhf|acosh|acoshf|atanh|atanhf|erf|erff|erfc|erfcf|lgamma|lgammaf|tgamma|tgammaf|ceil|ceilf|floor|floorf|trunc|truncf|round|roundf|lround|lroundf|llround|llroundf|rint|rintf|nearbyint|nearbyintf|fabs|fabsf|fabsl|fmod|fmodf|remainder|remainderf|copysign|copysignf|fma|fmaf|fmax|fmaxf|fmin|fminf|fdim|fdimf|ldexp|ldexpf|frexp|frexpf|modf|modff|scalbn|scalbnf|ilogb|ilogbf|logb|logbf|nextafter|nextafterf|nan|nanf)$'
@@ -559,8 +669,19 @@ if [[ ${FAILURES} -gt 0 ]]; then
 fi
 
 SIZE_BYTES="$(wc -c < "${OUT_SO}")"
-HEX_VER_SUMMARY=""
-if [[ ${ADD_DT_HEXAGON_VER} -eq 1 ]]; then
-    HEX_VER_SUMMARY=", DT_HEXAGON_VER=${DT_HEXAGON_VER_HEX}"
+OPT_SUMMARY=""
+if [[ ${WORKERS_NUM} -gt 0 ]]; then
+    OPT_SUMMARY+=", workers=${WORKERS_NUM}"
 fi
-echo "PASS: ${OUT_SO} (${SIZE_BYTES} bytes) — ELF32/LE/DYN/Hexagon ${EXPECTED_EFLAGS}, SONAME=${SONAME}, 0 DT_NEEDED, DT_HASH, DT_SYMBOLIC, 0 TEXTREL, 4 PHDRs (PHDR + 2 PT_LOAD R E/RW @ 0x1000 + DYNAMIC, 0 RELRO/GNU_STACK)${HEX_VER_SUMMARY}, ${EXPECTED_INVOKE} exported, 0 __hexagon*/qurt_*/libm/<unknown>"
+if [[ ${ADD_DT_HEXAGON_VER} -eq 1 ]]; then
+    OPT_SUMMARY+=", DT_HEXAGON_VER=${DT_HEXAGON_VER_HEX}"
+fi
+if [[ ${EXPORT_QAIC_VERSION} -eq 1 ]]; then
+    OPT_SUMMARY+=", ${EXPECTED_QAIC_VER_SYM}=${QAIC_VERSION_DEC}"
+fi
+QURT_SUMMARY="0 qurt_*"
+if [[ ${WORKERS_NUM} -gt 0 ]]; then
+    QURT_COUNT="$(awk '$1 ~ /^[0-9]+:$/ && $7 == "UND" && $8 ~ /^qurt_/ { c++ } END { print c + 0 }' <<< "${DYNSYM_OUT}")"
+    QURT_SUMMARY="${QURT_COUNT} allowed qurt_*"
+fi
+echo "PASS: ${OUT_SO} (${SIZE_BYTES} bytes) — ELF32/LE/DYN/Hexagon ${EXPECTED_EFLAGS}, SONAME=${SONAME}, 0 DT_NEEDED, DT_HASH, DT_SYMBOLIC, 0 TEXTREL, 4 PHDRs (PHDR + 2 PT_LOAD R E/RW @ 0x1000 + DYNAMIC, 0 RELRO/GNU_STACK)${OPT_SUMMARY}, ${EXPECTED_INVOKE} exported, ${QURT_SUMMARY}, 0 __hexagon*/libm/<unknown>"
