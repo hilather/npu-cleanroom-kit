@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Pinned upstream LLVM monorepo commit for Hexagon v81 + HVX + HMX clean-room builds.
+#
+# License of upstream llvm-project (clang, lld, compiler-rt):
+#   Apache-2.0 WITH LLVM-exception
+#
+# Why llvm-project main is pinned past 72a04b85b2 (Dec 15, 2026):
+#   LLVM 23.1.x branched before Qualcomm's upstream Hexagon HMX ISA support
+#   landed on main (LLVM 24 development tree). The required v81 HMX PRs on
+#   upstream llvm-project main are:
+#     - PR #222340 (2026-09-17): hexagon_hmx function attribute
+#     - PR #240595 (2026-11-12): Hexagon HMX ISA, -mhmx, assembler/disassembler
+#                                (cites public Hexagon V81 HMX PRM 80-N2040-62)
+#     - PR #243572 (2026-11-19): HMX intrinsics, builtins, activation/weight pairing
+#     - PR #246197 (2026-12-01): HMX fixes
+#     - PR #248259 (2026-12-03): HMX fixes
+#     - PR #251177 (2026-12-15): Remaining HMX ISA, intrinsics, and builtins up to v85
+#                                (commit 72a04b85b2)
+#
+# Once an official LLVM 24.x release ships with HMX support, this pin can be
+# moved to that release tag.
+
+LLVM_REPO=https://github.com/llvm/llvm-project.git
+LLVM_COMMIT=810d3e44e2c24561d4022fe09e1ec738edcd682c
+LLVM_COMMIT_DATE=2026-12-21T10:01:19Z
+LLVM_LICENSE="Apache-2.0 WITH LLVM-exception"
+LLVM_MIN_HMX_COMMIT=72a04b85b2
