@@ -6,6 +6,9 @@
 # packet-pairing verification tests using build.sh and the pinned upstream
 # LLVM toolchain (no Hexagon SDK, no qaic, no -lm).
 #
+# Note: this branch (PR #25 methods 0-4) requires a TRITSPEED_REF implementing
+# gemm_q4_bf16 and gemm_q4_bf16_list (default: origin/neon/npu-exact-opts).
+#
 # Usage:
 #   NPU_TOOLCHAIN_DIR=$HOME/opt/hexagon-llvm ./tests/run_hexagon_link_tests.sh
 #   TRITSPEED_DIR=/path/to/tritspeed-android ./tests/run_hexagon_link_tests.sh
@@ -31,7 +34,7 @@ verify_hmx_packets() {
     local so_path="$1"
     local label="$2"
     local disasm
-    disasm="$("${OBJDUMP_BIN}" -d "--mcpu=hexagon${ARCH}" "--mattr=+hmx,+hvx${ARCH},+hvx-length128b" "${so_path}")"
+    disasm="$("${OBJDUMP_BIN}" -d "--mcpu=hexagon${ARCH}" "--mattr=+hmx,+hvx${ARCH},+hvx-length128b,+hvx-ieee-fp" "${so_path}")"
 
     local ok=1
     if ! grep -Eq 'bias = mxmem2\(' <<< "${disasm}"; then
@@ -102,8 +105,8 @@ if [[ -n "${TRITSPEED_DIR:-}" ]]; then
     if git -C "${TRITSPEED_DIR}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         REF="${TRITSPEED_REF:-}"
         if [[ -z "${REF}" ]]; then
-            if git -C "${TRITSPEED_DIR}" rev-parse --verify origin/neon/npu-reserve-release >/dev/null 2>&1; then
-                REF="origin/neon/npu-reserve-release"
+            if git -C "${TRITSPEED_DIR}" rev-parse --verify origin/neon/npu-exact-opts >/dev/null 2>&1; then
+                REF="origin/neon/npu-exact-opts"
             else
                 REF="HEAD"
             fi

@@ -8,6 +8,13 @@
     "source_repo": "hilather/tritspeed-android",
     "source_branch": "origin/neon/npu-reserve-release",
     "source_commit": "f58a82f343a9852f36273d9c146f73b34f8a01fe",
+    "pr25_branch": "origin/neon/npu-exact-opts",
+    "pr25_commit": "965f50739a392b6d000309e213515f357f639570",
+    "pr25_methods": [
+      3,
+      4
+    ],
+    "pr25_status": "pending_finalization",
     "source_files": [
       "engine/vulkan_m1/hmx/hmx_prefill.idl",
       "engine/vulkan_m1/hmx/hmx_prefill_dsp.c",
@@ -18,8 +25,11 @@
   },
   "notes": [
     "REMOTE_SCALARS_METHOD_ATTR(sc) is ignored during dispatch so transport attribute flags pass through.",
-    "Unknown method IDs (>= 3) return AEE_EUNSUPPORTED.",
-    "The CDSP FastRPC loader _modver=1.0 probe invokes hmx_prefill_skel_invoke(0, NULL); method 0 expects out_bufs=1 and therefore returns AEE_EBADPARM without dereferencing _pra."
+    "Unknown method IDs (>= 5) return AEE_EUNSUPPORTED.",
+    "The CDSP FastRPC loader _modver=1.0 probe invokes hmx_prefill_skel_invoke(0, NULL); method 0 expects out_bufs=1 and therefore returns AEE_EBADPARM without dereferencing _pra.",
+    "Methods 3 (gemm_q4_bf16) and 4 (gemm_q4_bf16_list) track hilather/tritspeed-android PR #25 (origin/neon/npu-exact-opts, commit 965f50739a392b6d000309e213515f357f639570) and remain pending finalization of PR #25.",
+    "In method 4 (gemm_q4_bf16_list), primIn stores sequence lengths in IDL parameter order (A_bf16Len, B0_q4Len, B1_q4Len, B2_q4Len, C_bf16Len, opsLen), whereas pra[] places all 'in' buffers before 'rout' buffers: pra[0]=primIn, pra[1]=A_bf16, pra[2]=B0_q4, pra[3]=B1_q4, pra[4]=B2_q4, pra[5]=ops (in), pra[6]=C_bf16 (rout).",
+    "For any zero-length sequence (including unused B1_q4 or B2_q4 in gemm_q4_bf16_list when n_ops < 3), the dispatcher accepts either NULL or a non-NULL placeholder pointer with nLen == 0 and passes NULL to the C implementation."
   ],
   "methods": [
     {
@@ -163,6 +173,261 @@
       },
       "allow_null_pra": true,
       "buffers": []
+    },
+    {
+      "id": 3,
+      "name": "gemm_q4_bf16",
+      "c_symbol": "hmx_prefill_gemm_q4_bf16",
+      "status": "pending_pr25_finalization",
+      "scalars": {
+        "in_bufs": 3,
+        "out_bufs": 1,
+        "in_handles": 0,
+        "out_handles": 0,
+        "word_hex": "0x03030100"
+      },
+      "allow_null_pra": false,
+      "buffers": [
+        {
+          "index": 0,
+          "direction": "in",
+          "role": "primIn",
+          "min_bytes": 36,
+          "fields": [
+            {
+              "name": "A_bf16Len",
+              "type": "uint32",
+              "unit": "elements_u16",
+              "max_value": 2147483647,
+              "byte_offset": 0,
+              "size_bytes": 4
+            },
+            {
+              "name": "B_q4Len",
+              "type": "uint32",
+              "unit": "bytes",
+              "max_value": 2147483647,
+              "byte_offset": 4,
+              "size_bytes": 4
+            },
+            {
+              "name": "C_bf16Len",
+              "type": "uint32",
+              "unit": "elements_u16",
+              "max_value": 2147483647,
+              "byte_offset": 8,
+              "size_bytes": 4
+            },
+            {
+              "name": "M",
+              "type": "int32",
+              "byte_offset": 12,
+              "size_bytes": 4
+            },
+            {
+              "name": "K",
+              "type": "int32",
+              "byte_offset": 16,
+              "size_bytes": 4
+            },
+            {
+              "name": "N",
+              "type": "int32",
+              "byte_offset": 20,
+              "size_bytes": 4
+            },
+            {
+              "name": "a_stride",
+              "type": "int32",
+              "byte_offset": 24,
+              "size_bytes": 4
+            },
+            {
+              "name": "c_stride",
+              "type": "int32",
+              "byte_offset": 28,
+              "size_bytes": 4
+            },
+            {
+              "name": "c_col_off",
+              "type": "int32",
+              "byte_offset": 32,
+              "size_bytes": 4
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "direction": "in",
+          "role": "sequence",
+          "name": "A_bf16",
+          "element_type": "uint16",
+          "element_size_bytes": 2,
+          "min_align_bytes": 2,
+          "length_field": "A_bf16Len",
+          "length_unit": "elements"
+        },
+        {
+          "index": 2,
+          "direction": "in",
+          "role": "sequence",
+          "name": "B_q4",
+          "element_type": "uint8",
+          "element_size_bytes": 1,
+          "min_align_bytes": 1,
+          "length_field": "B_q4Len",
+          "length_unit": "bytes"
+        },
+        {
+          "index": 3,
+          "direction": "rout",
+          "role": "sequence",
+          "name": "C_bf16",
+          "element_type": "uint16",
+          "element_size_bytes": 2,
+          "min_align_bytes": 2,
+          "length_field": "C_bf16Len",
+          "length_unit": "elements"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "gemm_q4_bf16_list",
+      "c_symbol": "hmx_prefill_gemm_q4_bf16_list",
+      "status": "pending_pr25_finalization",
+      "scalars": {
+        "in_bufs": 6,
+        "out_bufs": 1,
+        "in_handles": 0,
+        "out_handles": 0,
+        "word_hex": "0x04060100"
+      },
+      "allow_null_pra": false,
+      "buffers": [
+        {
+          "index": 0,
+          "direction": "in",
+          "role": "primIn",
+          "min_bytes": 24,
+          "fields": [
+            {
+              "name": "A_bf16Len",
+              "type": "uint32",
+              "unit": "elements_u16",
+              "max_value": 2147483647,
+              "byte_offset": 0,
+              "size_bytes": 4
+            },
+            {
+              "name": "B0_q4Len",
+              "type": "uint32",
+              "unit": "bytes",
+              "max_value": 2147483647,
+              "byte_offset": 4,
+              "size_bytes": 4
+            },
+            {
+              "name": "B1_q4Len",
+              "type": "uint32",
+              "unit": "bytes",
+              "max_value": 2147483647,
+              "byte_offset": 8,
+              "size_bytes": 4
+            },
+            {
+              "name": "B2_q4Len",
+              "type": "uint32",
+              "unit": "bytes",
+              "max_value": 2147483647,
+              "byte_offset": 12,
+              "size_bytes": 4
+            },
+            {
+              "name": "C_bf16Len",
+              "type": "uint32",
+              "unit": "elements_u16",
+              "max_value": 2147483647,
+              "byte_offset": 16,
+              "size_bytes": 4
+            },
+            {
+              "name": "opsLen",
+              "type": "uint32",
+              "unit": "elements_i32",
+              "max_value": 2147483647,
+              "byte_offset": 20,
+              "size_bytes": 4
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "direction": "in",
+          "role": "sequence",
+          "name": "A_bf16",
+          "element_type": "uint16",
+          "element_size_bytes": 2,
+          "min_align_bytes": 2,
+          "length_field": "A_bf16Len",
+          "length_unit": "elements"
+        },
+        {
+          "index": 2,
+          "direction": "in",
+          "role": "sequence",
+          "name": "B0_q4",
+          "element_type": "uint8",
+          "element_size_bytes": 1,
+          "min_align_bytes": 1,
+          "length_field": "B0_q4Len",
+          "length_unit": "bytes"
+        },
+        {
+          "index": 3,
+          "direction": "in",
+          "role": "sequence",
+          "name": "B1_q4",
+          "element_type": "uint8",
+          "element_size_bytes": 1,
+          "min_align_bytes": 1,
+          "length_field": "B1_q4Len",
+          "length_unit": "bytes"
+        },
+        {
+          "index": 4,
+          "direction": "in",
+          "role": "sequence",
+          "name": "B2_q4",
+          "element_type": "uint8",
+          "element_size_bytes": 1,
+          "min_align_bytes": 1,
+          "length_field": "B2_q4Len",
+          "length_unit": "bytes"
+        },
+        {
+          "index": 5,
+          "direction": "in",
+          "role": "sequence",
+          "name": "ops",
+          "element_type": "int32",
+          "element_size_bytes": 4,
+          "min_align_bytes": 4,
+          "length_field": "opsLen",
+          "length_unit": "elements"
+        },
+        {
+          "index": 6,
+          "direction": "rout",
+          "role": "sequence",
+          "name": "C_bf16",
+          "element_type": "uint16",
+          "element_size_bytes": 2,
+          "min_align_bytes": 2,
+          "length_field": "C_bf16Len",
+          "length_unit": "elements"
+        }
+      ]
     }
   ]
 }

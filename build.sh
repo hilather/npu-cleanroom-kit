@@ -325,6 +325,13 @@ if ! awk -v sym="${EXPECTED_INVOKE}" '
     fail "Expected exported FUNC GLOBAL DEFAULT symbol '${EXPECTED_INVOKE}' not found in .dynsym"
 fi
 
+UNRESOLVED_IFACE="$(awk -v prefix="${IFACE_NAME}_" '
+    $1 ~ /^[0-9]+:$/ && $7 == "UND" && index($8, prefix) == 1 { print $8 }
+' <<< "${DYNSYM_OUT}")"
+if [[ -n "${UNRESOLVED_IFACE}" ]]; then
+    fail "Unresolved ${IFACE_NAME}_* implementation symbol(s) in .dynsym (dispatcher/kernel mismatch): ${UNRESOLVED_IFACE}"
+fi
+
 UNRESOLVED_HEXAGON="$(awk '
     $1 ~ /^[0-9]+:$/ && $7 == "UND" && $8 ~ /^__hexagon/ { print $8 }
 ' <<< "${DYNSYM_OUT}")"
@@ -347,11 +354,11 @@ if [[ -n "${UNRESOLVED_LIBM}" ]]; then
     fail "Unresolved libm symbol(s) in .dynsym: ${UNRESOLVED_LIBM}"
 fi
 
-DISASM_OUT="$("${OBJDUMP_BIN}" -d "--mcpu=hexagon${ARCH}" "--mattr=+hmx,+hvx${ARCH},+hvx-length128b" "${OUT_SO}")"
+DISASM_OUT="$("${OBJDUMP_BIN}" -d "--mcpu=hexagon${ARCH}" "--mattr=+hmx,+hvx${ARCH},+hvx-length128b,+hvx-ieee-fp" "${OUT_SO}")"
 
 # 1) Every individual input object file must have zero <unknown> instructions.
 for obj in "${OBJS[@]}"; do
-    OBJ_DISASM="$("${OBJDUMP_BIN}" -d "--mcpu=hexagon${ARCH}" "--mattr=+hmx,+hvx${ARCH},+hvx-length128b" "${obj}")"
+    OBJ_DISASM="$("${OBJDUMP_BIN}" -d "--mcpu=hexagon${ARCH}" "--mattr=+hmx,+hvx${ARCH},+hvx-length128b,+hvx-ieee-fp" "${obj}")"
     OBJ_UNK="$(grep -F '<unknown>' <<< "${OBJ_DISASM}" || true)"
     if [[ -n "${OBJ_UNK}" ]]; then
         fail "Object ${obj} disassembly contains <unknown> instructions:
