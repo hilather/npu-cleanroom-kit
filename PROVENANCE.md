@@ -14,8 +14,8 @@ repository.
 
 | # | Source | Location / Identifier | Commit / Date | License | How Used |
 |---|---|---|---|---|---|
-| 1 | Upstream LLVM Project (`llvm`, `clang`, `lld`, `compiler-rt`) | `https://github.com/llvm/llvm-project.git` | `810d3e44e2c24561d4022fe09e1ec738edcd682c` (`2026-12-21T10:01:19Z`), pinned past `72a04b85b2` (PRs #222340, #240595, #243572, #246197, #248259, #251177) | `Apache-2.0 WITH LLVM-exception` | Hexagon v81 + HVX + HMX compiler, assembler, linker (`ld.lld`), Clang resource headers (`hexagon_types.h`, `hexagon_protos.h`, `hvx_hexagon_protos.h`, `hmx_hexagon_protos.h`), `compiler-rt/lib/builtins` (`libclang_rt.builtins-hexagon.a`), upstream MC test `llvm/test/MC/Hexagon/HexagonTestWriter/v68_hmx.s` (HMX syntax), and `lld/ELF/Arch/Hexagon.cpp` (Hexagon ELF ABI/padding facts). |
-| 2 | Qualcomm Innovation Center FastRPC | `https://github.com/quic/fastrpc` | `cee3789f0dad7238908acf3c6fded7d17a71ba6a` (checked 2026-12-21) | `BSD-3-Clause` | Verbatim copy of `inc/AEEStdDef.h`, `inc/AEEStdErr.h`, `inc/remote.h`, and `LICENSE.txt` into `include/fastrpc/`; `remote_arg` / `remote_buf` / `REMOTE_SCALARS_*` layout used to author `dispatcher/fastrpc_dispatch.h`. |
+| 1 | Upstream LLVM Project (`llvm`, `clang`, `lld`, `compiler-rt`) | `https://github.com/llvm/llvm-project.git` | `810d3e44e2c24561d4022fe09e1ec738edcd682c` (`2026-12-21T10:01:19Z`), pinned past `72a04b85b2` (PRs #222340, #240595, #243572, #246197, #248259, #251177) | `Apache-2.0 WITH LLVM-exception` | Hexagon v81 + HVX + HMX compiler, assembler, linker (`ld.lld`), Clang resource headers (`hexagon_types.h`, `hexagon_protos.h`, `hvx_hexagon_protos.h`, `hmx_hexagon_protos.h`), `compiler-rt/lib/builtins` (`libclang_rt.builtins-hexagon.a`), upstream MC test `llvm/test/MC/Hexagon/HexagonTestWriter/v68_hmx.s` (HMX syntax), `llvm/include/llvm/BinaryFormat/DynamicTags.def` (`DT_HEXAGON_VER = 0x70000001`), `llvm/tools/llvm-readobj/ELFDumper.cpp`, and `lld/ELF/` (`Arch/Hexagon.cpp`, `SyntheticSections.cpp`, `ScriptParser.cpp`, `LinkerScript.cpp` `OVERWRITE_SECTIONS` behaviour). |
+| 2 | Qualcomm Innovation Center FastRPC | `https://github.com/quic/fastrpc` | `cee3789f0dad7238908acf3c6fded7d17a71ba6a` (checked 2026-12-21) | `BSD-3-Clause` | Verbatim copy of `inc/AEEStdDef.h`, `inc/AEEStdErr.h`, `inc/remote.h`, and `LICENSE.txt` into `include/fastrpc/`; `remote_arg` / `remote_buf` / `REMOTE_SCALARS_*` layout used to author `dispatcher/fastrpc_dispatch.h`; ELF structure of `test/v75/libcalculator_skel.so` inspected via `llvm-readelf` (facts only) to confirm `DT_HEXAGON_VER` tag `0x70000001` with default value `3`. |
 | 3 | Public Qualcomm Hexagon SDK 6.7.0 Documentation | `https://docs.qualcomm.com/doc/80-77512-1/` | Published `2026-12-02` (opened signed out, 2026-12-21) | Public documentation (facts/API specs only; no text copied) | Public `HAP_power.h` and `HAP_compute_res.h` API reference pages used to author `include/tf_hap.h` from scratch (types, enum values, constants, weak runtime symbols, inline wrappers). |
 | 4 | Public Qualcomm Hexagon V81 HMX Programmer's Reference Manual | `https://docs.qualcomm.com/doc/80-N2040-62/` | Public unauthenticated doc (cited by upstream LLVM PR #240595) | Public documentation (facts only) | HMX `.hf` accumulator/activation/weight memory instruction semantics and VLIW packet-pairing rules for `tests/smoke_skel/smoke_dsp.c` and disassembly verification. |
 | 5 | ISO/IEC 9899:2011 (C11) & POSIX `<sys/types.h>` | C11 Sections 7.22 & 7.24 | Standard specification | Standard specification | Authored `include/freestanding/string.h`, `include/freestanding/stdlib.h`, and `include/freestanding/sys/types.h` from scratch with explicit `default` visibility for DSP runtime libc symbols. |
@@ -29,7 +29,9 @@ repository.
 | `toolchain/LLVM_PIN.txt` | `MIT` | Authored from scratch; pins upstream `llvm-project` commit `810d3e44e2c24561d4022fe09e1ec738edcd682c`. |
 | `toolchain/build-llvm.sh` | `MIT` | Authored from scratch from upstream LLVM & compiler-rt CMake build documentation. |
 | `toolchain/flags.sh` | `MIT` | Authored from scratch for upstream Clang/LLD Hexagon v81 + HVX 128B + HMX flags. |
-| `build.sh` | `MIT` | Authored from scratch; invokes only upstream Clang, LLD, `llvm-readelf`, `llvm-objdump`, and `libclang_rt.builtins-hexagon.a`. |
+| `toolchain/dynamic-spare-slot.ld` | `MIT` | Authored from scratch using upstream LLD `OVERWRITE_SECTIONS` to reserve one spare 8-byte `DT_NULL` slot in `.dynamic`. |
+| `toolchain/add-dt-hexagon-ver.py` | `MIT` | Authored from scratch (Python 3 stdlib only); injects `DT_HEXAGON_VER` (`0x70000001`, default `3`) into a pre-reserved spare `DT_NULL` slot in `PT_DYNAMIC`. |
+| `build.sh` | `MIT` | Authored from scratch; invokes only upstream Clang, LLD, `llvm-readelf`, `llvm-objdump`, `libclang_rt.builtins-hexagon.a`, and (when `--add-dt-hexagon-ver` is opted in) `toolchain/add-dt-hexagon-ver.py`. |
 | `include/fastrpc/AEEStdDef.h`, `AEEStdErr.h`, `remote.h`, `LICENSE.BSD-3-Clause.txt` | `BSD-3-Clause` | Vendored verbatim from `quic/fastrpc` (`cee3789f0dad7238908acf3c6fded7d17a71ba6a`). |
 | `include/freestanding/string.h`, `stdlib.h`, `sys/types.h` | `MIT` | Authored from scratch from ISO C11 / POSIX specs with explicit `default` symbol visibility. |
 | `include/tf_hap.h` | `MIT` | Authored from scratch from public `docs.qualcomm.com/doc/80-77512-1/` API docs (see exact URL table below), Hexagon ILP32/`-fshort-enums` ABI, and `include/fastrpc/`. |
@@ -37,7 +39,7 @@ repository.
 | `include/compat/*.h` | `MIT` | Authored from scratch; thin forwarding shims to `tf_hap.h` and `tf_qurt.h`. |
 | `dispatcher/fastrpc_dispatch.h` | `MIT` | Authored from scratch from `include/fastrpc/remote.h` and overflow-safe LE marshaling rules. |
 | `dispatcher/hmx_prefill.{h,spec.json,_skel.c}` | `MIT` | Authored from scratch from our own `tritspeed-android` `vk_hmx_bridge.c` & `hmx_prefill.idl` wire contract (no `qaic`). |
-| `tests/smoke_skel/*`, `tests/test_*.c`, `tests/run_*.sh` | `MIT` | Authored from scratch for host ASan+UBSan unit testing and Hexagon v81 ELF/HMX link verification. |
+| `tests/smoke_skel/*`, `tests/test_*.c`, `tests/test_dt_hexagon_ver.py`, `tests/run_*.sh` | `MIT` | Authored from scratch for host ASan+UBSan unit testing, `DT_HEXAGON_VER` post-link unit testing, and Hexagon v81 ELF/HMX link verification. |
 
 ## Public Unauthenticated Qualcomm Documentation URLs for `include/tf_hap.h`
 
@@ -93,10 +95,15 @@ Upstream `ld.lld` emits standard ELF32 little-endian Hexagon shared objects
 zero `DT_NEEDED`, zero `DT_GNU_HASH`, `R_HEX_GLOB_DAT`/`R_HEX_JMP_SLOT`),
 without a vendor-specific `DT_HEXAGON_VER` dynamic tag.
 
+An opt-in `--add-dt-hexagon-ver[=<val>]` flag (default OFF; default value `3`)
+is provided via `toolchain/dynamic-spare-slot.ld` + `toolchain/add-dt-hexagon-ver.py`
+in case on-device testing shows the cDSP loader requires `DT_HEXAGON_VER`
+(`0x70000001`).
+
 The following runtime behaviours are explicitly marked for first on-device
 verification (Step 5 of the verification plan):
-1. Confirming the cDSP unsigned-PD loader accepts an upstream LLD `.so` without
-   `DT_HEXAGON_VER`.
+1. Confirming whether the cDSP unsigned-PD loader accepts an upstream LLD `.so`
+   without `DT_HEXAGON_VER` (and testing `--add-dt-hexagon-ver` if required).
 2. Confirming `HAP_power_set` returns `0` and raises cDSP clocks (validating
    `HAP_power_request_t` layout against observed timing).
 3. Confirming `HAP_compute_res_acquire` returns a valid VTCM pointer and HMX

@@ -28,7 +28,9 @@ npu-cleanroom-kit/
 ├── toolchain/
 │   ├── LLVM_PIN.txt             # Pinned upstream llvm-project commit (post-HMX main)
 │   ├── build-llvm.sh            # Reproducible LLVM/Clang/LLD + compiler-rt builder
-│   └── flags.sh                 # Canonical Hexagon v81/HVX/HMX Clang & LLD flags
+│   ├── flags.sh                 # Canonical Hexagon v81/HVX/HMX Clang & LLD flags
+│   ├── dynamic-spare-slot.ld    # Optional LLD OVERWRITE_SECTIONS spare DT_NULL slot
+│   └── add-dt-hexagon-ver.py    # Optional post-link DT_HEXAGON_VER injector
 ├── include/
 │   ├── tf_hap.h                 # Clean-room HAP_power + HAP_compute_res ABI header
 │   ├── tf_qurt.h                # Clean-room single-threaded QuRT fallback header
@@ -44,6 +46,7 @@ npu-cleanroom-kit/
 │   ├── run_host_tests.sh        # Host ASan+UBSan + freestanding Hexagon compile tests
 │   ├── run_hexagon_link_tests.sh # Full Hexagon v81 link, ELF & HMX packet tests
 │   ├── smoke_skel/              # Minimal self-contained HMX tile smoke skeleton
+│   ├── test_dt_hexagon_ver.py   # Unit tests for post-link DT_HEXAGON_VER injection
 │   └── test_*.c                 # Dispatcher, HAP ABI, and QuRT fallback unit tests
 ├── PROVENANCE.md                # Full clean-room provenance log
 ├── NOTICE                       # BSD-3-Clause & Apache-2.0 WITH LLVM-exception notices
@@ -101,10 +104,36 @@ Build TritSpeed's `libhmx_prefill_skel.so` using `--compat-headers`:
 
 Every verified build checks:
 - `ELF32`, little-endian (`ELFDATA2LSB`), `DYN`, `Qualcomm Hexagon`, `Flags: 0x81`
-- Matching `DT_SONAME`, zero `DT_NEEDED`, SysV `DT_HASH`, zero `DT_GNU_HASH`, `DF_SYMBOLIC`
+- Matching `DT_SONAME`, zero `DT_NEEDED`, SysV `DT_HASH`, zero `DT_GNU_HASH`, `DF_SYMBOLIC`, zero `TEXTREL`
+- Exact 4 PHDRs (`PHDR`, `LOAD R E @ 0x1000`, `LOAD RW @ 0x1000`, `DYNAMIC`), zero `GNU_RELRO`/`GNU_STACK`/`RWE`, consistent `PT_DYNAMIC` / `.dynamic`
 - `<name>_skel_invoke` exported (`FUNC GLOBAL DEFAULT`)
 - Zero unresolved `__hexagon*`, `qurt_*`, or `libm` symbols
 - Zero `<unknown>` instructions in every compiled `.o` file and inside all `FUNC` symbols and `.plt`
+
+### Opt-In `DT_HEXAGON_VER` Post-Link Tag
+
+By default, `build.sh` emits a plain upstream `ld.lld` `.so` without a vendor
+`DT_HEXAGON_VER` (`0x70000001`) dynamic tag. If on-device cDSP testing requires
+`DT_HEXAGON_VER`, pass `--add-dt-hexagon-ver` (default value `3`, or
+`--add-dt-hexagon-ver=<val>` for a custom unsigned 32-bit value):
+
+```bash
+./build.sh \
+  --name hmx_prefill \
+  --out /tmp/libhmx_prefill_skel.so \
+  --compat-headers \
+  --add-dt-hexagon-ver \
+  --src /path/to/hmx_prefill_dsp.c \
+  --src dispatcher/hmx_prefill_skel.c \
+  -I /path/to/hmx_headers_dir
+```
+
+When enabled, `build.sh` passes `-Xlinker -T -Xlinker toolchain/dynamic-spare-slot.ld` (an
+LLD `OVERWRITE_SECTIONS` fragment that reserves one extra 8-byte `DT_NULL` slot
+inside `.dynamic` while preserving LLD's exact 4-PHDR layout) and runs
+`toolchain/add-dt-hexagon-ver.py` to write `(0x70000001, version)` in-place with
+zero section shifting or relocation patching. When omitted, neither step runs
+and output is bit-for-bit plain upstream LLD.
 
 ## Running Tests
 

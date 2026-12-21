@@ -97,6 +97,10 @@ for OPT in -O0 -O2; do
     echo ""
 done
 
+echo "=== test_dt_hexagon_ver.py (Python unittest) ==="
+python3 "${REPO_ROOT}/tests/test_dt_hexagon_ver.py"
+echo ""
+
 if "${HEXAGON_CC}" --print-targets 2>/dev/null | grep -qi hexagon; then
     CLANG_RES_DIR="$("${HEXAGON_CC}" -print-resource-dir)"
     HEXAGON_CFLAGS=(
