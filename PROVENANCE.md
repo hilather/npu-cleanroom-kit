@@ -32,12 +32,41 @@ repository.
 | `build.sh` | `MIT` | Authored from scratch; invokes only upstream Clang, LLD, `llvm-readelf`, `llvm-objdump`, and `libclang_rt.builtins-hexagon.a`. |
 | `include/fastrpc/AEEStdDef.h`, `AEEStdErr.h`, `remote.h`, `LICENSE.BSD-3-Clause.txt` | `BSD-3-Clause` | Vendored verbatim from `quic/fastrpc` (`cee3789f0dad7238908acf3c6fded7d17a71ba6a`). |
 | `include/freestanding/string.h`, `stdlib.h`, `sys/types.h` | `MIT` | Authored from scratch from ISO C11 / POSIX specs with explicit `default` symbol visibility. |
-| `include/tf_hap.h` | `MIT` | Authored from scratch from public `docs.qualcomm.com/doc/80-77512-1/` API docs, Hexagon ILP32/`-fshort-enums` ABI, and `include/fastrpc/`. |
+| `include/tf_hap.h` | `MIT` | Authored from scratch from public `docs.qualcomm.com/doc/80-77512-1/` API docs (see exact URL table below), Hexagon ILP32/`-fshort-enums` ABI, and `include/fastrpc/`. |
 | `include/tf_qurt.h` | `MIT` | Authored from scratch as a clean-room single-threaded fallback (see QuRT note below). |
 | `include/compat/*.h` | `MIT` | Authored from scratch; thin forwarding shims to `tf_hap.h` and `tf_qurt.h`. |
 | `dispatcher/fastrpc_dispatch.h` | `MIT` | Authored from scratch from `include/fastrpc/remote.h` and overflow-safe LE marshaling rules. |
 | `dispatcher/hmx_prefill.{h,spec.json,_skel.c}` | `MIT` | Authored from scratch from our own `tritspeed-android` `vk_hmx_bridge.c` & `hmx_prefill.idl` wire contract (no `qaic`). |
 | `tests/smoke_skel/*`, `tests/test_*.c`, `tests/run_*.sh` | `MIT` | Authored from scratch for host ASan+UBSan unit testing and Hexagon v81 ELF/HMX link verification. |
+
+## Public Unauthenticated Qualcomm Documentation URLs for `include/tf_hap.h`
+
+All pages below are part of Qualcomm Hexagon SDK 6.7.0 public web documentation
+(`80-77512-1`, published `2026-12-02`) and were verified `HTTP 200` without
+cookies or account sign-in on `2026-12-21`:
+
+### HAP Compute Resources (`crm_*` / `compute_resource_*` weak DSP symbols & `HAP_compute_res_*` inline wrappers)
+
+| Symbols / Types | Public Signed-Out URL (`docs.qualcomm.com/doc/80-77512-1/`) |
+|---|---|
+| Complete `HAP_compute_res_*` inline wrapper definitions, `__attribute__((weak))` declarations for all 14 `crm_*` / `compute_resource_*` symbols, `HAP_COMPUTE_RES_API_VERSION` (`0x0300u`), `HAP_COMPUTE_RES_NOT_SUPPORTED` (`0x80000404`), and `compute_resource_attr_init_v2` → `compute_resource_attr_init` fallback | `https://docs.qualcomm.com/doc/80-77512-1/topic/HAP__compute__res_8h_source.html` (and raw topic markdown `https://docs.qualcomm.com/bundle/publicresource/80-77512-1/topics/HAP__compute__res_8h_source.md`) |
+| `HAP_compute_res.h` overview & declarations | `https://docs.qualcomm.com/doc/80-77512-1/topic/HAP__compute__res_8h.html` |
+| `HAP_compute_res_query_capability` → `crm_query_capability`; `HAP_COMPUTE_RES_PREEMPTION_CAPABILITY`, `HAP_COMPUTE_RES_AUTONOMOUS_PREEMPTION`, `HAP_COMPUTE_RES_HMX_LOCK4` | `https://docs.qualcomm.com/doc/80-77512-1/topic/group__Capability.html` |
+| `HAP_compute_res_attr_init` → `compute_resource_attr_init_v2` / `compute_resource_attr_init`; `HAP_compute_res_attr_set_vtcm_param` → `compute_resource_attr_set_vtcm_param`; `HAP_compute_res_attr_set_hmx_param` → `compute_resource_attr_set_hmx_param`; `HAP_compute_res_attr_get_vtcm_ptr` → `compute_resource_attr_get_vtcm_ptr` | `https://docs.qualcomm.com/doc/80-77512-1/topic/group__attributes.html` |
+| `HAP_compute_res_acquire` → `compute_resource_acquire`; `HAP_compute_res_release` → `compute_resource_release` | `https://docs.qualcomm.com/doc/80-77512-1/topic/group__acquire__release.html` |
+| `HAP_compute_res_hmx_lock4`/`unlock4` → `crm_hmx_lock4`/`crm_hmx_unlock4`; `HAP_compute_res_hmx_lock3`/`unlock3` → `crm_hmx_lock3`/`crm_hmx_unlock3`; `HAP_compute_res_hmx_lock`/`unlock` → `compute_resource_hmx_lock`/`compute_resource_hmx_unlock`; `HAP_COMPUTE_RES_HMX_NON_SHARED` | `https://docs.qualcomm.com/doc/80-77512-1/topic/group__HMX.html` |
+| `compute_res_attr_t` (`unsigned long long attributes[20]`, 160 B, align 8) | `https://docs.qualcomm.com/doc/80-77512-1/topic/structcompute__res__attr__t.html` |
+| `compute_res_hmx_mutex_t` (`void *mutex`, `void (*lock)(void *)`, `void (*unlock)(void *)`, 12 B on ILP32) | `https://docs.qualcomm.com/doc/80-77512-1/topic/structcompute__res__hmx__mutex__t.html` |
+
+### HAP Power (`HAP_power_set`, `HAP_power_request_t`, DCVS v3 / HVX / HMX)
+
+| Symbols / Types | Public Signed-Out URL (`docs.qualcomm.com/doc/80-77512-1/`) |
+|---|---|
+| Complete `HAP_power.h` enums, structs, union members, and `HAP_power_set` declaration | `https://docs.qualcomm.com/doc/80-77512-1/topic/HAP__power_8h_source.html` |
+| `HAP_power_set` API reference | `https://docs.qualcomm.com/doc/80-77512-1/topic/group__HAP__power__functions.html` |
+| `HAP_Power_request_type`, `HAP_power_dcvs_v2_payload_option`, `HAP_dcvs_voltage_corner_t` | `https://docs.qualcomm.com/doc/80-77512-1/topic/group__HAP__power__enums.html` |
+| `HAP_power_request_t` (120 B, align 8, union at offset `+8`) | `https://docs.qualcomm.com/doc/80-77512-1/topic/structHAP__power__request__t.html` |
+| `HAP_power_dcvs_v3_payload` (80 B, align 4) | `https://docs.qualcomm.com/doc/80-77512-1/topic/structHAP__power__dcvs__v3__payload.html` |
 
 ## Open Clean-Room & On-Device Notes
 
