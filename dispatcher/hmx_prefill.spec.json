@@ -15,6 +15,12 @@
       4
     ],
     "pr25_status": "pending_finalization",
+    "pr33_branch": "origin/neon/int8-experts-p2-hmx-int8",
+    "pr33_commit": "0385e72c047bb21c6719c50e44e6f5b29f23ab13",
+    "pr33_methods": [
+      5
+    ],
+    "pr33_status": "pending_finalization",
     "source_files": [
       "engine/vulkan_m1/hmx/hmx_prefill.idl",
       "engine/vulkan_m1/hmx/hmx_prefill_dsp.c",
@@ -25,9 +31,10 @@
   },
   "notes": [
     "REMOTE_SCALARS_METHOD_ATTR(sc) is ignored during dispatch so transport attribute flags pass through.",
-    "Unknown method IDs (>= 5) return AEE_EUNSUPPORTED.",
+    "Unknown method IDs (>= 6) return AEE_EUNSUPPORTED.",
     "The CDSP FastRPC loader _modver=1.0 probe invokes hmx_prefill_skel_invoke(0, NULL); method 0 expects out_bufs=1 and therefore returns AEE_EBADPARM without dereferencing _pra.",
     "Methods 3 (gemm_q4_bf16) and 4 (gemm_q4_bf16_list) track hilather/tritspeed-android PR #25 (origin/neon/npu-exact-opts, commit 965f50739a392b6d000309e213515f357f639570) and remain pending finalization of PR #25.",
+    "Method 5 (gemm_ts_int8) tracks hilather/tritspeed-android PR #33 (origin/neon/int8-experts-p2-hmx-int8, commit 0385e72c047bb21c6719c50e44e6f5b29f23ab13, pending finalization). PR #33 standalone assigns method ID 3 prior to PR #25 merge; in this combined 3/4/5 dispatcher it is assigned method ID 5 with identical in/out buffer counts, primIn layout, pra[] order, alignments, and C prototype.",
     "In method 4 (gemm_q4_bf16_list), primIn stores sequence lengths in IDL parameter order (A_bf16Len, B0_q4Len, B1_q4Len, B2_q4Len, C_bf16Len, opsLen), whereas pra[] places all 'in' buffers before 'rout' buffers: pra[0]=primIn, pra[1]=A_bf16, pra[2]=B0_q4, pra[3]=B1_q4, pra[4]=B2_q4, pra[5]=ops (in), pra[6]=C_bf16 (rout).",
     "For any zero-length sequence (including unused B1_q4 or B2_q4 in gemm_q4_bf16_list when n_ops < 3), the dispatcher accepts either NULL or a non-NULL placeholder pointer with nLen == 0 and passes NULL to the C implementation."
   ],
@@ -425,6 +432,142 @@
           "element_size_bytes": 2,
           "min_align_bytes": 2,
           "length_field": "C_bf16Len",
+          "length_unit": "elements"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "gemm_ts_int8",
+      "c_symbol": "hmx_prefill_gemm_ts_int8",
+      "status": "pending_pr33_finalization",
+      "scalars": {
+        "in_bufs": 4,
+        "out_bufs": 1,
+        "in_handles": 0,
+        "out_handles": 0,
+        "word_hex": "0x05040100"
+      },
+      "allow_null_pra": false,
+      "buffers": [
+        {
+          "index": 0,
+          "direction": "in",
+          "role": "primIn",
+          "min_bytes": 40,
+          "fields": [
+            {
+              "name": "A_i8Len",
+              "type": "uint32",
+              "unit": "bytes",
+              "max_value": 2147483647,
+              "byte_offset": 0,
+              "size_bytes": 4
+            },
+            {
+              "name": "A_scLen",
+              "type": "uint32",
+              "unit": "elements_f32",
+              "max_value": 2147483647,
+              "byte_offset": 4,
+              "size_bytes": 4
+            },
+            {
+              "name": "B_ptqLen",
+              "type": "uint32",
+              "unit": "bytes",
+              "max_value": 2147483647,
+              "byte_offset": 8,
+              "size_bytes": 4
+            },
+            {
+              "name": "C_f32Len",
+              "type": "uint32",
+              "unit": "elements_f32",
+              "max_value": 2147483647,
+              "byte_offset": 12,
+              "size_bytes": 4
+            },
+            {
+              "name": "M",
+              "type": "int32",
+              "byte_offset": 16,
+              "size_bytes": 4
+            },
+            {
+              "name": "K",
+              "type": "int32",
+              "byte_offset": 20,
+              "size_bytes": 4
+            },
+            {
+              "name": "N",
+              "type": "int32",
+              "byte_offset": 24,
+              "size_bytes": 4
+            },
+            {
+              "name": "planes",
+              "type": "int32",
+              "byte_offset": 28,
+              "size_bytes": 4
+            },
+            {
+              "name": "grain",
+              "type": "int32",
+              "byte_offset": 32,
+              "size_bytes": 4
+            },
+            {
+              "name": "pass_mode",
+              "type": "int32",
+              "byte_offset": 36,
+              "size_bytes": 4
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "direction": "in",
+          "role": "sequence",
+          "name": "A_i8",
+          "element_type": "uint8",
+          "element_size_bytes": 1,
+          "min_align_bytes": 1,
+          "length_field": "A_i8Len",
+          "length_unit": "bytes"
+        },
+        {
+          "index": 2,
+          "direction": "in",
+          "role": "sequence",
+          "name": "A_sc",
+          "element_type": "float32",
+          "element_size_bytes": 4,
+          "min_align_bytes": 4,
+          "length_field": "A_scLen",
+          "length_unit": "elements"
+        },
+        {
+          "index": 3,
+          "direction": "in",
+          "role": "sequence",
+          "name": "B_ptq",
+          "element_type": "uint8",
+          "element_size_bytes": 1,
+          "min_align_bytes": 1,
+          "length_field": "B_ptqLen",
+          "length_unit": "bytes"
+        },
+        {
+          "index": 4,
+          "direction": "rout",
+          "role": "sequence",
+          "name": "C_f32",
+          "element_type": "float32",
+          "element_size_bytes": 4,
+          "min_align_bytes": 4,
+          "length_field": "C_f32Len",
           "length_unit": "elements"
         }
       ]
